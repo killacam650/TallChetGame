@@ -54,21 +54,26 @@ export function formatExact(inches) {
 /**
  * duck: 0 standing to 1 fully ducked. height: inches. walk: radians.
  * swig: 0 to 1, bottle to mouth. bonk: 1 at impact, fading to 0.
+ * grow: how much longer each part is than usual, for the growth spurt.
+ * mood: worry, grit, yell or dazed; otherwise his face follows the duck.
  * lumps: how many, and lumpSize: how grown the newest one is, 0 to 1.
  */
-export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, stride = 1, beer = false, swig = 0, bonk = 0, lumps = 0, lumpSize = 1, strain = 0 } = {}) {
+export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, stride = 1, beer = false, swig = 0, bonk = 0, lumps = 0, lumpSize = 1, strain = 0, mood = "", grow = {} } = {}) {
   const d = clamp(duck, 0, 1);
   const k = (height / CONFIG.chet.startHeight) ** (CONFIG.chet.headGrowth - 1);
   const head = 14 * k,
     neck = 2.6 * k,
     ankle = 3.4 * k;
   const body = 100 - head - neck - ankle;
-  const legSpan = body * 0.6,
-    torso = body * 0.4;
-  const bone = (legSpan * 1.025) / 2;
+  const { nearLeg = 1, farLeg = 1, back = 1, arms: armGrow = 1 } = grow;
+  const legBase = body * 0.6,
+    legSpan = legBase * Math.max(nearLeg, farLeg),
+    torso = body * 0.4 * back;
+  const bone = (legBase * 1.025) / 2;
 
   // The top of his hair follows the duck exactly, so what you see is what hits.
-  const top = -100 * mix(1, CONFIG.chet.duckRatio, d);
+  const tall = head + neck + ankle + legSpan + torso;
+  const top = -tall * mix(1, CONFIG.chet.duckRatio, d);
   const shoulderY = top + head + neck;
   const hipY = -(ankle + legSpan * (1 - 0.6 * d ** 0.8));
   const cos = clamp((hipY - shoulderY) / torso, 0, 1);
@@ -77,20 +82,27 @@ export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, s
   const hip = { x: -reach * 0.56, y: hipY };
   const shoulder = { x: reach * 0.44, y: hipY - torso * cos };
 
-  const step = legSpan * 0.19 * stride;
-  const legs = [0, Math.PI].map((offset) => {
+  const step = legBase * 0.19 * stride;
+  const legs = [farLeg, nearLeg].map((longer, i) => {
+    const offset = i * Math.PI, length = bone * longer;
     const a = walk + offset;
     const lift = Math.max(0, Math.sin(a)) * 4.5 * k * stride;
     // The planted foot moves at a steady pace so it doesn't slide on the floor.
     const turn = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     const across = turn > Math.PI ? turn / (Math.PI / 2) - 3 : Math.cos(a);
     const foot = { x: across * step, y: -ankle - lift };
-    return { hip, knee: joint(hip, foot, bone), foot, tilt: lift / (9 * k) };
+    // While one leg is longer than the other, the short one can't reach the floor.
+    const short = Math.hypot(foot.x - hip.x, foot.y - hip.y) / (length * 2);
+    if (short > 0.995) {
+      foot.x = hip.x + ((foot.x - hip.x) / short) * 0.995;
+      foot.y = hip.y + ((foot.y - hip.y) / short) * 0.995;
+    }
+    return { hip, knee: joint(hip, foot, length), foot, tilt: lift / (9 * k) };
   });
 
   const headAt = { x: shoulder.x + mix(0.9, 3.4, d) * k, y: top + head / 2 };
   const swing = Math.cos(walk) * 0.32 * stride;
-  const armLen = torso * 0.54;
+  const armLen = body * 0.4 * 0.54 * armGrow;
   const socket = { x: shoulder.x - 0.5 * k, y: shoulder.y + 2.6 * k };
   const arms = [-1, 1].map((side) => {
     const holding = beer && side > 0; // far arm: his left hand, as in the photo
@@ -113,7 +125,7 @@ export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, s
     duck: d, k, beer, lean, top, hip, shoulder, torso, bone, armLen,
     near: { leg: legs[1], arm: arms[0] },
     far: { leg: legs[0], arm: arms[1] },
-    swig, bonk, lumps, lumpSize, strain,
+    swig, bonk, lumps, lumpSize, strain, mood,
     head: { ...headAt, scale: k, tilt: -0.32 * bonk - 0.1 * swig },
   };
 }
@@ -353,7 +365,7 @@ export function drawBottle(ctx, k, angle = 0, look = LOOK) {
 }
 
 function drawHead(ctx, p, look) {
-  const d = p.duck;
+  const d = { worry: 0.5, grit: 1, yell: 1, dazed: 0.5 }[p.mood] ?? p.duck;
   ctx.save();
   ctx.translate(p.head.x, p.head.y);
   ctx.scale(p.head.scale, p.head.scale);
@@ -435,7 +447,26 @@ function drawHead(ctx, p, look) {
     ctx.globalAlpha = 1;
   }
 
-  if (p.bonk > 0.12) {
+  if (p.mood === "yell") {
+    // Eyes screwed shut, mouth wide open.
+    ctx.beginPath();
+    ctx.moveTo(-0.9, -1.9); ctx.lineTo(1, -0.8); ctx.lineTo(-0.9, 0.3);
+    ctx.moveTo(4.6, -1.9); ctx.lineTo(2.8, -0.8); ctx.lineTo(4.6, 0.3);
+    outline(0.8);
+    ctx.beginPath();
+    ctx.ellipse(2, 3.9, 1.9, 2.1, 0, 0, 7);
+    ctx.fillStyle = "#7a2f2a";
+    ctx.fill();
+    outline(0.6);
+    ctx.beginPath();
+    ctx.ellipse(2, 5.1, 1.1, 0.7, 0, 0, 7);
+    ctx.fillStyle = "#f08a86";
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (p.bonk > 0.12 || p.mood === "dazed") {
     // Knocked silly: crossed-out eyes and a big yell.
     ctx.beginPath();
     for (const x of [0.2, 3.5]) {

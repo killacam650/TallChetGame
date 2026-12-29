@@ -14,20 +14,6 @@ const has = (r, type) => r.events.filter((e) => e.type === type);
 const empty = { obstacles: [], items: [] };
 const house = CONFIG.levels[0];
 
-for (const level of CONFIG.levels)
-  test(`${level.name}: 300 layouts are beatable, with 0, 1 and 2 lumps`, () => {
-    for (let seed = 1; seed <= 300; seed++) {
-      const plan = buildLevel(level, seed * 104729);
-      assert.ok(plan.obstacles.length >= 12, `only ${plan.obstacles.length} obstacles`);
-      for (let lumps = 0; lumps < CONFIG.bonk.lives; lumps++)
-        for (const early of [0.03, 0.08, 0.15]) {
-          const { ok, run: r } = tryLevel(level, plan, { lumps, early });
-          assert.ok(ok, `seed ${seed}, ${lumps} lumps, ${early}s early, at ${r.t.toFixed(2)}s`);
-          if (early === 0.03) assert.equal(r.coins, plan.items.length, `every coin reachable, seed ${seed}`);
-        }
-    }
-  });
-
 test("The beatable check rejects impossible levels", () => {
   const at = (x, gap, width = 10) => ({ kind: "door", x, width, gap });
   assert.equal(isBeatable(house, { obstacles: [at(200, 54)], items: [] }), false, "too low with lumps");

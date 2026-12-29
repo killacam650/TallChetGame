@@ -14,6 +14,7 @@ export const CONFIG = {
     headFront: 7,
     stride: 1.15,
   },
+  spurt: 1.25, // how much taller the growth spurt between levels makes him
   duck: {
     downTime: 0.55, // hold this long to get all the way down
     upTime: 0.26, // release: time to stand back up from the bottom
@@ -56,6 +57,24 @@ export const CONFIG = {
       pairChance: 0.22, // two obstacles close together
       coinChance: 0.6,
       kinds: { door: [9, 11], lamp: [13, 17] }, // widths
+    },
+    {
+      id: "bus",
+      name: "The School Bus",
+      length: 45,
+      speed: 57,
+      ceiling: 126,
+      firstObstacle: 3.2,
+      clearFinish: 2.6,
+      gapEasy: 82,
+      gapHard: 61,
+      restEasy: 1.55,
+      restHard: 0.95,
+      pairChance: 0.12,
+      coinChance: 0.6,
+      kinds: { roof: [20, 27], rail: [9, 11] },
+      // Rails that arrive to a steady beat, all at the same height.
+      group: { kind: "rail", chance: 0.38, count: [2, 3], beat: [0.85, 1] },
     },
   ],
 };

@@ -1,25 +1,12 @@
 // Level 1's look. Everything here is decoration: the rules live in sim.js.
 // Drawn in units with the floor at y = 0 and up negative.
-const INK = "#33241f";
+import { INK, box, ink } from "./paint.js";
+
 const C = {
   wall: "#93dccb", stripe: "#82cfbd", panel: "#5fb7aa", panelDark: "#4ba194", rail: "#fff3dc",
   floor: "#e39a5b", floorDark: "#cb8045", earth: "#a8623a",
   slab: "#fff3dc", attic: "#4d5b8c", atticDark: "#435080",
   door: "#ef6a4c", doorDark: "#cf5238", trim: "#fff3dc", shade: "#ffc93c", bulb: "#fffbe0",
-};
-
-const ink = (ctx, w) => {
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = w;
-  ctx.stroke();
-};
-const box = (ctx, x, y, w, h, color, line = 1.2, r = 0) => {
-  ctx.beginPath();
-  if (r) ctx.roundRect(x, y, w, h, r);
-  else ctx.rect(x, y, w, h);
-  ctx.fillStyle = color;
-  ctx.fill();
-  if (line) ink(ctx, line);
 };
 
 // Ordinary-sized things, in real inches. They shrink as Chet grows.
@@ -75,11 +62,11 @@ const THINGS = [
 ];
 const PICTURES = ["#ffc93c", "#ff8fa3", "#9fb8ff"];
 
-export function createHouse() {
+export function create() {
   return { things: [], next: 40, index: 0 };
 }
 
-export function drawHouse(ctx, view, scene, { inches, height, time, ceiling }) {
+export function draw(ctx, view, scene, { inches, height, time, ceiling }) {
   const { left, right, topEdge, bottom } = view;
   const s = 100 / height; // units per real inch, right now
   const at = (x) => (x - inches) * s; // real-inch position to screen units
@@ -210,18 +197,4 @@ export function drawObstacle(ctx, o, x, ceiling, swing = 0) {
   ctx.lineTo(w / 2 - 0.6, h - 3.2);
   ink(ctx, 0.8);
   ctx.restore();
-}
-
-export function drawCoin(ctx, x, y, r, time) {
-  const w = r * (0.45 + 0.55 * Math.abs(Math.cos(time * 3.2 + x * 0.02)));
-  ctx.beginPath();
-  ctx.ellipse(x, -y, w, r, 0, 0, 7);
-  ctx.fillStyle = "#ffd23f";
-  ctx.fill();
-  ink(ctx, 1.1);
-  ctx.beginPath();
-  ctx.ellipse(x, -y, w * 0.58, r * 0.6, 0, 0, 7);
-  ctx.strokeStyle = "#e59f1c";
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
 }

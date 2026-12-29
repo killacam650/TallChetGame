@@ -26,8 +26,8 @@ export function layOut(level, seed) {
   const kinds = Object.keys(level.kinds);
   let arrive = level.firstObstacle;
   let lastEnd = 0;
-  const add = (time, gap) => {
-    const kind = kinds[Math.floor(rnd() * kinds.length)];
+  const add = (time, gap, only) => {
+    const kind = only ?? kinds[Math.floor(rnd() * kinds.length)];
     const [a, b] = level.kinds[kind];
     const width = mix(a, b, rnd());
     // x is where its near edge meets the front of his head at `time`.
@@ -41,7 +41,7 @@ export function layOut(level, seed) {
     const gap = mix(low, mix(level.gapEasy, level.gapHard + 14, p), rnd());
     // A pair never appears in the opening third.
     const pair = p > 0.33 && rnd() < level.pairChance;
-    if (arrive + 1.6 > level.length - level.clearFinish) break;
+    if (arrive + (level.group ? 3 : 1.6) > level.length - level.clearFinish) break;
 
     const lead = duckNeeded(gap, 0) * duck.downTime;
     if (rnd() < level.coinChance) {
@@ -52,7 +52,12 @@ export function layOut(level, seed) {
         if (time > lastEnd + 0.3) items.push({ kind: "coin", x: time * level.speed, y: coin.height });
       }
     }
-    lastEnd = add(arrive, gap);
+    const { group } = level;
+    if (group && rnd() < group.chance) {
+      const count = group.count[0] + Math.floor(rnd() * (group.count[1] - group.count[0] + 1));
+      const beat = mix(...group.beat, rnd());
+      for (let i = 0; i < count; i++) lastEnd = add(arrive + i * beat, gap, group.kind);
+    } else lastEnd = add(arrive, gap);
     if (pair) lastEnd = add(lastEnd + mix(0.25, 0.5, rnd()), Math.min(level.gapEasy, gap + mix(0, 10, rnd())));
     arrive = lastEnd + mix(level.restEasy, level.restHard, p) * mix(0.85, 1.2, rnd()) + lead * 0.5;
   }

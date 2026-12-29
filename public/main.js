@@ -1,16 +1,20 @@
 // The browser side: input, camera, screens, and drawing what sim.js decides.
 import { CONFIG } from "./config.js";
 import { drawChet, formatExact, formatHeight, pose } from "./chet.js";
-import { STEP, bodyScale, createRun, step } from "./sim.js";
+import { STEP, afterSpurt, bodyScale, createRun, step } from "./sim.js";
 import { buildLevel } from "./level.js";
 import { INTRO_LENGTH, drawBar } from "./bar.js";
 import { fetchScores, online, saveScore, savedName } from "./leaderboard.js";
-import { createHouse, drawCoin, drawHouse, drawObstacle, drawObstacleBack } from "./house.js";
+import { SPURT_LENGTH, drawSpurt } from "./spurt.js";
+import { drawCoin, star, words as lettering } from "./paint.js";
+import * as house from "./house.js";
+import * as bus from "./bus.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const OUCH = ["BONK!", "OW!", "DOINK!", "MY HEAD!", "WHO PUT THAT THERE?"];
+const LOOKS = { house, bus };
 const INK = "#33241f";
 
 // ---- Saved best -----------------------------------------------------------
@@ -49,7 +53,8 @@ const press = (id) => {
 };
 addEventListener("pointerdown", (e) => {
   if (e.target.closest("button, #card") || e.button > 0) return;
-  if (mode === "intro" && introTime > 0.6) startLevel(); // tap to skip
+  if (mode === "intro" && introTime > 0.6) startGame(); // tap to skip
+  if (mode === "spurt" && spurt.time > 0.6) nextLevel();
   press(e.pointerId);
 });
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, (e) => held.delete(e.pointerId));
@@ -65,7 +70,8 @@ addEventListener("keydown", (e) => {
   if (!$("card").hidden && mode !== "paused") return;
   e.preventDefault();
   if (e.repeat) return;
-  if (mode === "intro") startLevel();
+  if (mode === "intro") startGame();
+  else if (mode === "spurt") nextLevel();
   press("key");
 });
 addEventListener("keyup", (e) => {
@@ -79,17 +85,23 @@ document.addEventListener("visibilitychange", () => document.hidden && away());
 // ---- Screens --------------------------------------------------------------
 let mode = "title";
 let introTime = 0, clock = 0;
+let cleared = []; // seed and presses for each level beaten so far this run
+let arrived; // his height on reaching this level, for retries
+let practice = false; // started part-way with ?level=, so it can't be saved
+let spurt;
 let seed, inputs, steps; // enough to replay this run exactly
 let run, scene, fx, levelIndex = 0;
 
-function card({ title, line = "", result = "", foot = "", button, action, opening = false, save = false, board = false }) {
+function card({ title, line = "", result = "", foot = "", button, action, second, save = false, board = false }) {
   $("title").textContent = title;
   $("line").textContent = line;
   $("result").textContent = result;
   $("best").textContent = foot;
   $("go").textContent = button;
   $("go").onclick = action;
-  $("again").hidden = !opening;
+  $("again").hidden = !second;
+  $("again").textContent = second?.[0] ?? "";
+  $("again").onclick = second?.[1] ?? null;
   $("save").hidden = !(save && online);
   $("board").hidden = !(board && online);
   $("scores").hidden = true;
@@ -115,15 +127,41 @@ function startIntro() {
   $("card").hidden = $("hud").hidden = true;
   $("skip").hidden = false;
 }
-$("again").onclick = startIntro;
-$("skip").onclick = () => startLevel();
+$("skip").onclick = () => (mode === "spurt" ? nextLevel() : startGame());
 
+/** A fresh run from the House, or from ?level=2 and so on for practice. */
+function startGame() {
+  const asked = Math.floor(Number(new URLSearchParams(location.search).get("level"))) - 1;
+  practice = asked > 0 && asked < CONFIG.levels.length;
+  levelIndex = 0;
+  cleared = [];
+  arrived = CONFIG.chet.startHeight;
+  if (practice)
+    for (; levelIndex < asked; levelIndex++)
+      arrived = afterSpurt(arrived * 2 ** (CONFIG.levels[levelIndex].length / CONFIG.chet.doubleEvery));
+  startLevel();
+}
+function startSpurt() {
+  mode = "spurt";
+  spurt = { time: 0, from: run.height, to: afterSpurt(run.height) };
+  held.clear();
+  $("card").hidden = $("hud").hidden = $("hint").hidden = true;
+  $("skip").hidden = false;
+  document.activeElement?.blur();
+}
+function nextLevel() {
+  cleared.push({ seed, inputs });
+  arrived = afterSpurt(run.height);
+  levelIndex++;
+  startLevel();
+}
+/** Starts, or retries, the current level at the height he arrived with. */
 function startLevel() {
   const level = CONFIG.levels[levelIndex];
-  run = createRun({ level, plan: buildLevel(level, (seed = Math.floor(Math.random() * 2 ** 32))) });
+  run = createRun({ level, plan: buildLevel(level, (seed = Math.floor(Math.random() * 2 ** 32))), height: arrived });
   inputs = [];
   steps = 0;
-  scene = createHouse();
+  scene = LOOKS[level.id].create(arrived);
   fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
   held.clear();
   mode = "play";
@@ -149,17 +187,23 @@ function resume() {
 $("pause").onclick = pause;
 
 function finish() {
-  const record = saveBest(run.height) || run.height === best;
+  const record = !practice && (saveBest(run.height) || run.height === best);
   const foot = record ? "Tallest ever!" : tallest();
-  const cleared = run.status === "clear";
+  const won = run.status === "clear";
+  const last = levelIndex === CONFIG.levels.length - 1;
+  const { name } = run.level;
   mode = "done";
   $("hint").hidden = true;
   card({
-    title: cleared ? `${run.level.name}: done!` : "Game over",
-    line: cleared ? "Chet is now" : "You made it to",
+    title: won ? `${name}: done!` : "Game over",
+    line: won ? "Chet is now" : "You made it to",
     result: formatExact(run.height),
-    foot: `${foot}\n${count(run.coins, "coin")}, ${count(run.shaves, "close shave")}`,
-    button: "Play again", action: startLevel, opening: true, save: true, board: true,
+    foot: `${foot}\n${count(run.coins, "coin")}, ${count(run.shaves, "close shave")}`.trim(),
+    ...(won && !last ? { button: "Carry on", action: startSpurt }
+      : won ? { button: "Play again", action: startGame }
+      : { button: levelIndex ? `Retry ${name.replace("The ", "")}` : "Play again", action: levelIndex ? startLevel : startGame }),
+    second: levelIndex && !won ? ["Start over from the House", startGame] : won && !last ? null : ["Watch the opening", startIntro],
+    save: !practice && !(won && !last), board: !(won && !last),
   });
 }
 
@@ -182,7 +226,7 @@ $("save").addEventListener("submit", async (e) => {
   $("send").disabled = true;
   $("saved").textContent = "Saving...";
   try {
-    const result = await saveScore(name, from.height, { seed, inputs });
+    const result = await saveScore(name, from.height, { levels: [...cleared, { seed, inputs }] });
     if (mode !== "done" || run !== from) return;
     $("save").hidden = $("board").hidden = $("again").hidden = true;
     $("saved").textContent = result.improved ? `${result.name}, you're number ${result.rank}!` : `${result.name}, your best is still ${formatExact(result.best)}.`;
@@ -267,7 +311,8 @@ function hud() {
   if (run.duck > 0.3) fx.ducked = true;
   if (run.lock > 0) fx.backTip = 2.5;
   const tip = run.status !== "play" ? ""
-    : !fx.ducked && run.t < 9 ? "Hold the screen or spacebar to duck"
+    : levelIndex && run.t < 2.4 ? `Level ${levelIndex + 1}: ${run.level.name}`
+    : !levelIndex && !fx.ducked && run.t < 9 ? "Hold the screen or spacebar to duck"
     : fx.backTip > 0 ? "Let go between ducks to rest his back" : "";
   set("tip", tip, (v) => { $("hint").textContent = v; $("hint").hidden = !v; });
 }
@@ -289,20 +334,7 @@ function iris(open) {
   ctx.fillStyle = INK;
   ctx.fill("evenodd");
 }
-function words(text, x, y, size, color) {
-  ctx.font = `800 ${size}px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif`;
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  // Keep long shouts on narrow screens.
-  const room = view.right - 3 - ctx.measureText(text).width;
-  x = Math.max(view.left + 3, Math.min(x, room));
-  ctx.lineJoin = "round";
-  ctx.lineWidth = size * 0.32;
-  ctx.strokeStyle = INK;
-  ctx.strokeText(text, x, y);
-  ctx.fillStyle = color;
-  ctx.fillText(text, x, y);
-}
+const words = (...rest) => lettering(ctx, view, ...rest);
 
 function drawPlay() {
   const shake = fx.shake * CONFIG.bonk.shake;
@@ -310,10 +342,11 @@ function drawPlay() {
   const { ceiling } = run.level;
   // Draw a little past the screen so the shake never shows an edge.
   const wide = { left: view.left - 4, right: view.right + 4, topEdge: view.topEdge - 4, bottom: view.bottom + 4 };
-  drawHouse(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock, ceiling });
+  const look = LOOKS[run.level.id];
+  look.draw(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock, ceiling });
 
-  const visible = run.obstacles.filter((o) => o.x - run.dist < view.right + 5 && o.x + o.width + 24 - run.dist > view.left);
-  for (const o of visible) drawObstacleBack(ctx, o, o.x - run.dist);
+  const visible = run.obstacles.filter((o) => o.x - run.dist < view.right + 5 && o.x + o.width + 26 - run.dist > view.left);
+  for (const o of visible) look.drawObstacleBack(ctx, o, o.x - run.dist);
   for (const i of run.items) {
     const x = i.x - run.dist;
     if (!i.taken && x > view.left - 6 && x < view.right + 6) drawCoin(ctx, x, i.y, CONFIG.coin.radius, clock);
@@ -340,16 +373,16 @@ function drawPlay() {
   if (over || fx.bonk > 0.05)
     for (let i = 0; i < 4; i++) {
       const a = clock * 5 + (i * Math.PI) / 2;
-      star(p.head.x + Math.cos(a) * 13 * p.k, p.top - 3 * p.k + Math.sin(a) * 3 * p.k, 2.6 * p.k, a);
+      star(ctx, p.head.x + Math.cos(a) * 13 * p.k, p.top - 3 * p.k + Math.sin(a) * 3 * p.k, 2.6 * p.k, a);
     }
   ctx.restore();
 
   // Obstacles pass in front, so it's clear what is about to hit him.
   for (const o of visible) {
     const age = fx.swings.get(o);
-    drawObstacle(ctx, o, o.x - run.dist, ceiling, age === undefined ? 0 : Math.sin(age * 13) * 0.4 * Math.exp(-age * 2.6));
+    look.drawObstacle(ctx, o, o.x - run.dist, ceiling, age === undefined ? 0 : Math.sin(age * 13) * 0.4 * Math.exp(-age * 2.6));
   }
-  for (const b of fx.bits) star(b.x, b.y, 2.4 * Math.min(1, b.life * 3), b.spin, b.color);
+  for (const b of fx.bits) star(ctx, b.x, b.y, 2.4 * Math.min(1, b.life * 3), b.spin, b.color);
   for (const w of fx.pops) {
     const grow = Math.min(1, w.age / 0.1);
     ctx.globalAlpha = Math.min(1, (1 - w.age) * 4);
@@ -358,20 +391,6 @@ function drawPlay() {
   ctx.globalAlpha = 1;
   iris(fx.iris);
 }
-function star(x, y, r, a, color = "#ffd23f") {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const q = i % 2 ? r * 0.48 : r;
-    ctx.lineTo(x + Math.cos(a + (i * Math.PI) / 5) * q, y + Math.sin(a + (i * Math.PI) / 5) * q);
-  }
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-}
-
 // ---- Loop -----------------------------------------------------------------
 let last = performance.now(), spare = 0;
 function advance(dt) {
@@ -424,7 +443,13 @@ function frame(now) {
     toUnits();
     drawBar(ctx, view, introTime, clock);
     if (mode === "intro") iris(Math.max(0, (INTRO_LENGTH - introTime) / 0.7));
-    if (introTime >= INTRO_LENGTH) startLevel();
+    if (introTime >= INTRO_LENGTH) startGame();
+  } else if (mode === "spurt") {
+    spurt.time += dt;
+    toUnits();
+    drawSpurt(ctx, view, spurt, clock, calm.matches);
+    iris(Math.min(1, spurt.time / 0.5, Math.max(0, (SPURT_LENGTH - spurt.time) / 0.7)));
+    if (spurt.time >= SPURT_LENGTH) nextLevel();
   } else {
     if (mode !== "paused") advance(dt);
     drawPlay();

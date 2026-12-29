@@ -2,7 +2,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { cleanName, replay, validRun } from "../public/replay.js";
 
-const SHOWN = 50, MAX_PLAYERS = 5000, MAX_BODY = 20000, PER_MINUTE = 30;
+const SHOWN = 50, MAX_PLAYERS = 5000, MAX_BODY = 60000, PER_MINUTE = 30;
+const OLD_PAGE = "The game has been updated. Refresh the page and play again.";
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" } });
 const fail = (error, status) => json({ error }, status);
@@ -62,11 +63,14 @@ export class Board extends DurableObject {
     }
     const name = cleanName(body?.name);
     if (!name) return fail("Use 1 to 14 letters or numbers for your name.", 400);
+    // Pages opened before the game had more than one level.
+    if (Array.isArray(body.run?.inputs)) return fail(OLD_PAGE, 409);
     if (typeof body.device !== "string" || !/^[0-9a-f-]{36}$/.test(body.device) || !validRun(body.run))
       return fail("That score didn't arrive properly.", 400);
 
-    const { height } = replay(body.run);
-    if (!(Math.abs(height / body.height - 1) < 0.001)) return fail("The game has been updated. Refresh the page and play again.", 409);
+    const run = replay(body.run);
+    if (!run || !(Math.abs(run.height / body.height - 1) < 0.001)) return fail(OLD_PAGE, 409);
+    const { height } = run;
 
     // Only a scrambled copy of the device's key is kept.
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.device));

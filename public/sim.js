@@ -18,6 +18,9 @@ export function createRun({ level, plan, height = chet.startHeight, lives = bonk
   };
 }
 
+/** His height at the start of the next level. */
+export const afterSpurt = (height) => height * CONFIG.spurt;
+
 export const bodyScale = (lumps) => 1 + bonk.grow * lumps;
 
 /** Top of his head, lumps included, in units above the floor. */
