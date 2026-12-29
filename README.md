@@ -16,7 +16,7 @@ New pickups go in `ITEMS` in `sim.js`. New moves such as leaning add a field to 
 
 ## Publishing on Cloudflare
 
-Connect this repository to a Worker named `tall-chet`. Production branch `main`, build command `npm test`, deploy command `npx wrangler deploy`, no secrets. Every push to `main` then updates the site.
+Connect this repository to a Worker named `tallchetgame`. Production branch `main`, build command `npm test`, deploy command `npx wrangler deploy`, no secrets. Every push to `main` then updates the site.
 
 ## Agreed direction
 
