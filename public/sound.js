@@ -109,6 +109,15 @@ export function instruments(ac, out) {
       } else if (kind === "roof") {
         tone("sine", [[0, 210], [0.2, 80]], t, 0.35, 0.9);
         tone("square", [[0, 260], [0.3, 236]], t, 0.4, 0.12, { cut: ["bandpass", 700, 3] });
+      } else if (kind === "bouquet") {
+        noise(t, 0.16, 0.7, "bandpass", 1500, 0.8, 500);
+        tone("sine", [[0, 260], [0.1, 110]], t, 0.16, 0.6);
+      } else if (kind === "drape") {
+        noise(t, 0.2, 0.9, "lowpass", 700, 1, 180);
+        tone("sine", [[0, 190], [0.16, 75]], t, 0.28, 0.8);
+      } else if (kind === "lights") {
+        for (let i = 0; i < 6; i++) tone("sine", 1700 + ((i * 733) % 1900), t + i * 0.035, 0.3, 0.13);
+        tone("sine", [[0, 330], [0.1, 140]], t, 0.16, 0.6);
       } else {
         for (const [f, l] of [[523, 0.3], [1410, 0.2], [2260, 0.12]]) tone("sine", f, t, 0.6, l);
         tone("sine", [[0, 330], [0.1, 140]], t, 0.18, 0.7);
@@ -148,6 +157,16 @@ export function instruments(ac, out) {
     crack: (t) => { crack(t); whistleUp(t + 0.02, 0.28, 520, 1550); voice(t + 0.12, [[340, 640, "a", 0.3]], 0.36); },
     sproing: (t) => { crack(t); spring(t, 0.5); tone("sine", [[0, 330], [0.12, 120]], t + 0.08, 0.22, 0.8); voice(t + 0.12, [[420, 760, "a", 0.2], [740, 240, "o", 0.36]], 0.38); },
     pop: (t) => { tone("sine", [[0, 260], [0.05, 1300]], t, 0.09, 0.7); tone("sine", [[0, 320], [0.05, 1500]], t + 0.09, 0.09, 0.6); voice(t + 0.12, [[420, 300, "e", 0.25]], 0.3); },
+    cheese: (t) => { for (const f of [225, 285, 340]) voice(t, [[f, f * 1.08, "i", 0.62]], 0.2); },
+    flash: (t) => { noise(t, 0.03, 0.7, "bandpass", 3200, 2); noise(t + 0.05, 0.03, 0.5, "bandpass", 2100, 2); tone("sine", [[0, 1900], [0.7, 6500]], t + 0.1, 0.75, 0.025); },
+    creeeak: (t) => { crack(t); tone("sawtooth", [[0, 150], [0.45, 620]], t, 0.5, 0.42, { hold: 0.7, cut: ["bandpass", 1300, 3], vibrato: [19, 26] }); voice(t + 0.14, [[300, 720, "a", 0.42]], 0.3); },
+    dong: (t) => { for (const [f, l, d] of [[262, 0.5, 1.7], [527, 0.28, 1.2], [785, 0.2, 0.9], [1310, 0.1, 0.5]]) tone("sine", f, t, d, l); tweet(t + 0.55); },
+    snap: (t) => { crack(t); tone("sine", [[0, 1500], [0.16, 260]], t, 0.2, 0.3); spring(t + 0.1, 0.42, 130); voice(t + 0.16, [[640, 240, "o", 0.4]], 0.38); },
+    fwoomp: (t) => { tone("sawtooth", [[0, 70], [0.2, 190]], t, 0.28, 0.4, { hold: 0.6, cut: ["lowpass", 700, 3] }); noise(t, 0.2, 0.4, "lowpass", 900, 1, 250); tone("sine", [[0, 700], [0.09, 1250], [0.18, 820]], t + 0.22, 0.2, 0.16); },
+    photo: (t) => { noise(t, 0.35, 0.3, "bandpass", 900, 2, 2600, 0.05, 0.6); tone("triangle", hz(84), t + 0.36, 0.3, 0.2); tone("triangle", hz(89), t + 0.46, 0.4, 0.2); },
+    powerCut: (t) => { noise(t, 0.12, 0.6, "bandpass", 3000, 1, 700); tone("sawtooth", [[0, 420], [0.9, 38]], t + 0.05, 0.95, 0.3, { hold: 0.6, cut: ["lowpass", 1300, 2] }); for (const f of [230, 290, 350]) voice(t + 0.7, [[f, f * 1.25, "u", 0.5]], 0.13); },
+    powerUp: (t) => { tone("sawtooth", [[0, 60], [0.45, 720]], t, 0.5, 0.24, { hold: 0.7, cut: ["lowpass", 1800, 2] }); for (const f of [260, 330, 392]) voice(t + 0.35, [[f, f * 1.4, "e", 0.45]], 0.15); },
+    aww: (t) => { tone("sine", [[0, 300], [0.08, 150]], t, 0.12, 0.5); for (const f of [330, 415, 494]) voice(t + 0.1, [[f * 0.9, f * 1.1, "a", 0.3], [f * 1.1, f * 0.8, "o", 0.55]], 0.16); },
     ping: (t) => tone("sine", [[0, 2600], [0.5, 3300]], t, 0.55, 0.14),
     tweet: (t) => tweet(t),
     sigh: (t) => voice(t, [[210, 170, "o", 0.24], [180, 160, "i", 0.18], [170, 105, "e", 0.45]], 0.4),
@@ -164,6 +183,8 @@ export function instruments(ac, out) {
       for (const [band, l] of [[1050, 0.24], [2500, 0.17]]) tone("sawtooth", [[0, f * 0.93], [0.05, f]], t, d, l, { attack: 0.02, hold: 0.75, cut: ["bandpass", band, 1.6], vibrato: [6.5, f * 0.014, 0.12] });
     },
     whistle: (t, n, d) => tone("sine", [[0, hz(n) * 0.96], [0.06, hz(n)]], t, d, 0.15, { attack: 0.03, hold: 0.75, vibrato: [6, hz(n) * 0.012, 0.1] }),
+    accordion: (t, n, d) => { for (const cents of [-9, 9]) for (const [up, l] of [[0, 0.075], [12, 0.03]]) tone("sawtooth", hz(n + up + cents / 100), t, d, l, { attack: 0.03, hold: 0.8, cut: ["lowpass", 2600, 1] }); },
+    clap: (t) => { for (const dt of [0, 0.012, 0.026]) noise(t + dt, 0.07, 0.24, "bandpass", 1500, 1.2); },
     block: (t, f = 1100) => tone("sine", [[0, f], [0.03, f * 0.8]], t, 0.05, 0.22),
     hat: (t, l = 0.09) => noise(t, 0.04, l, "highpass", 7000),
     snare: (t) => noise(t, 0.1, 0.2, "bandpass", 1900, 0.8),
@@ -205,6 +226,7 @@ export const SONGS = {
   bar: { bpm: 126, key: -5, lead: ["whistle", "whistle"], extra: "" },
   ...Object.fromEntries(CONFIG.levels.map((l, i) => [l.id, { bpm: stepsPerMinute(l.speed), key: i * 2, lead: i % 2 ? ["whistle", "kazoo"] : ["kazoo", "whistle"], extra: i ? "bell" : "" }])),
 };
+Object.assign(SONGS.wedding, { lead: ["accordion", "whistle"], extra: "clap" }); // the wedding band
 
 /** Plays one bar and returns how long it lasts. */
 export function playBar(band, song, bar, t) {
@@ -305,6 +327,10 @@ export function createSound() {
       band = instruments(ac, tuneOut).band;
       muffle.frequency.cancelScheduledValues(ac.currentTime);
       muffle.frequency.setValueAtTime(muffled ? 380 : 18000, ac.currentTime);
+    },
+    /** Music through a wall, or clear again. */
+    muffle(on) {
+      muffle?.frequency.setTargetAtTime(on ? 330 : 18000, ac.currentTime, on ? 0.12 : 0.05);
     },
     /** He steps out of the bar and the music clears. */
     clear() {

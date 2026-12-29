@@ -82,3 +82,11 @@ test("The head you see is the head that hits", () => {
         assert.ok(Math.abs(seen - headTop(duck, lumps)) < 1e-9);
       }
 });
+
+test("In the dark, everything shows up with time to react", () => {
+  for (const { blackout, speed, length } of CONFIG.levels) {
+    if (!blackout) continue;
+    assert.ok((blackout.reveal - CONFIG.chet.headFront) / speed > CONFIG.duck.downTime + 0.6);
+    assert.ok(blackout.to < length);
+  }
+});

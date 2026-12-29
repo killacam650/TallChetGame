@@ -76,5 +76,25 @@ export const CONFIG = {
       // Rails that arrive to a steady beat, all at the same height.
       group: { kind: "rail", chance: 0.38, count: [2, 3], beat: [0.85, 1] },
     },
+    {
+      id: "wedding",
+      name: "The Wedding",
+      length: 45,
+      speed: 62,
+      ceiling: 126,
+      firstObstacle: 3,
+      clearFinish: 2.6,
+      gapEasy: 80,
+      gapHard: 59.5,
+      restEasy: 1.4,
+      restHard: 0.86,
+      pairChance: 0.2,
+      coinChance: 0.6,
+      // The bouquet is thrown: it appears later and flies in faster.
+      kinds: { lights: [17, 21], disco: [13, 16], drape: [21, 27], bouquet: [14, 16] },
+      // The DJ blows a fuse: dark from here to here. Things show up once they
+      // are this many units away, at least a second before they reach him.
+      blackout: { from: 17, to: 30, reveal: 88 },
+    },
   ],
 };

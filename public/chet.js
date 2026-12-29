@@ -62,10 +62,10 @@ export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, s
   const d = clamp(duck, 0, 1);
   const k = (height / CONFIG.chet.startHeight) ** (CONFIG.chet.headGrowth - 1);
   const head = 14 * k,
-    neck = 2.6 * k,
+    neck = 2.6 * k * (grow.neck ?? 1),
     ankle = 3.4 * k;
-  const body = 100 - head - neck - ankle;
-  const { nearLeg = 1, farLeg = 1, back = 1, arms: armGrow = 1 } = grow;
+  const body = 100 - head - 2.6 * k - ankle;
+  const { nearLeg = 1, farLeg = 1, back = 1, arms: armGrow = 1, feet = 1 } = grow;
   const legBase = body * 0.6,
     legSpan = legBase * Math.max(nearLeg, farLeg),
     torso = body * 0.4 * back;
@@ -122,7 +122,7 @@ export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, s
   });
 
   return {
-    duck: d, k, beer, lean, top, hip, shoulder, torso, bone, armLen,
+    duck: d, k, beer, lean, feet, top, hip, shoulder, torso, bone, armLen,
     near: { leg: legs[1], arm: arms[0] },
     far: { leg: legs[0], arm: arms[1] },
     swig, bonk, lumps, lumpSize, strain, mood,
@@ -184,9 +184,11 @@ export function drawChet(ctx, p, look = LOOK) {
     path([along(knee, hip, 0.12), knee, along(knee, foot, 0.12)]);
     ctx.stroke();
     ctx.save();
-    ctx.translate(foot.x, foot.y);
+    // Shoes grow from the sole up.
+    ctx.translate(foot.x, foot.y + 2.9 * k);
     ctx.rotate(tilt * 0.6);
-    ctx.scale(k, k);
+    ctx.scale(k * p.feet, k * p.feet);
+    ctx.translate(0, -2.9);
     ctx.beginPath();
     ctx.moveTo(-2.9, -1.2);
     ctx.lineTo(2.2, -1.2);

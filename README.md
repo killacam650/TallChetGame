@@ -2,21 +2,21 @@
 
 A mobile-first browser game about a man who is far too tall for the world. Plain HTML, CSS and JavaScript with Canvas.
 
-**Status: stage 2. The bar opening, the House, the growth spurt and the School Bus are playable. Levels 3 to 5 and the win screen are not built yet.**
+**Status: stage 2. The bar opening, the House, the School Bus and the Wedding are playable, with a growth spurt before each new level. Later levels and the win screen are not built yet.**
 
 Run `npm ci` once, then `npm run dev`, and open the address it prints. Run the checks with `npm test`.
 
 - `public/`: everything on the website. There is no build step.
 - `config.js`: every tuning value (speed, gaps, back meter, growth, bonuses).
 - `sim.js`: the rules, with no drawing. `level.js`: builds a random level and proves it is beatable before it is used.
-- `chet.js`: his rig. `bar.js`: the opening. `house.js` and `bus.js`: how each level looks. `spurt.js`: the growth spurt between levels. `paint.js`: shared drawing helpers. `main.js`: input, camera, screens.
+- `chet.js`: his rig. `bar.js`: the opening. `house.js`, `bus.js` and `wedding.js`: how each level looks. `spurt-bus.js` and `spurt-wedding.js`: the growth spurt before each level, sharing `scene.js`. `paint.js`: shared drawing helpers. `main.js`: input, camera, screens.
 - `sound.js`: the theme tune, "Mind Your Head", and every effect, all generated in code. The tempo follows his footsteps in each level. Mute with the speaker button or M.
 - `replay.js`: re-runs a finished game from its button presses. `leaderboard.js`: the browser's side of the leaderboard.
 - `test/`: the rules, the rig, and an automated player that must clear 300 random layouts of every level with 0, 1 and 2 lumps.
 
 New pickups go in `ITEMS` in `sim.js`. New moves such as leaning add a field to the `input` passed to `step()`.
 
-To add a level, add its settings to `levels` in `config.js`, a look file listed in `LOOKS` in `main.js`, and a `test/beatable-*.test.js` file. Open the site with `?level=2` to practise a later level. Practice runs can't be saved.
+To add a level, add its settings to `levels` in `config.js`, a look file and a growth spurt scene listed in `LOOKS` and `SPURTS` in `main.js`, and a `test/beatable-*.test.js` file. Open the site with `?level=2` to practise a later level. Practice runs can't be saved.
 
 Losing all three hearts restarts the current level at the height he arrived with. A growth spurt multiplies his height by `spurt` between levels.
 

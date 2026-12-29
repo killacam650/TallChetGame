@@ -1,27 +1,22 @@
-// Between levels: Chet waits for the bus and grows, one body part at a time.
+// Before the School Bus: Chet waits at the stop and grows, one body part at a time.
 // Drawn in units of his old height, floor at y = 0.
 import { CONFIG } from "./config.js";
-import { drawChet, formatExact, pose } from "./chet.js";
+import { drawChet, pose } from "./chet.js";
 import { INK, box, ink, sign, star, words } from "./paint.js";
+import { boing, bubble, clamp, ease, heightSign, jolt, mix } from "./scene.js";
 
-export const SPURT_LENGTH = 8.4;
-const clamp = (x) => Math.min(1, Math.max(0, x));
-const mix = (a, b, t) => a + (b - a) * t;
-const ease = (x) => ((x = clamp(x)), x * x * (3 - 2 * x));
-
+export const length = 8.4;
 const POPS = [
   { at: 2.35, part: "farLeg", word: "CRICK!", y: -40, color: "#ffd23f" },
   { at: 3.15, part: "nearLeg", word: "CRACK!", y: -40, color: "#ff9d4d" },
   { at: 3.95, part: "back", word: "SPROING!", y: -92, color: "#ff6b52" },
   { at: 4.75, part: "arms", word: "POP!", y: -84, color: "#8fdcff" },
 ];
-export const SPURT_CUES = [
+export const cues = [
   [0.4, "tweet"], [1.45, "rumble"], [1.75, "uhOh"],
   ...POPS.map((p) => [p.at, p.word.toLowerCase().replace("!", "")]),
   [POPS[2].at + 0.32, "ping"], [5.5, "sigh"], [6.1, "tweet"], [6.5, "busHorn"], [6.95, "brakes"],
 ];
-// Shoots out too far, then wobbles back to size.
-const boing = (t) => (t <= 0 ? 0 : 1 - Math.exp(-t * 7) * Math.cos(t * 19));
 const NEST_AT = POPS[2].at + 0.07;
 const BRANCH = -128; // just above his head until his back goes
 
@@ -44,15 +39,11 @@ function nest(ctx, k, chirp) {
   ctx.restore();
 }
 
-export function drawSpurt(ctx, view, { time: t, from, to }, clock, calm) {
+export function draw(ctx, view, { time: t, from, to }, clock, calm) {
   const { left, right, topEdge, bottom } = view;
   const W = right - left;
   ctx.save();
-  const latest = POPS.findLast((p) => t >= p.at);
-  if (latest && !calm) {
-    const jolt = 2.4 * Math.exp(-(t - latest.at) * 9);
-    ctx.translate(Math.sin(clock * 71) * jolt, Math.cos(clock * 57) * jolt);
-  }
+  if (!calm) jolt(ctx, POPS, t, clock);
 
   // Morning outside the house.
   ctx.fillStyle = "#ffdfa6";
@@ -157,25 +148,8 @@ export function drawSpurt(ctx, view, { time: t, from, to }, clock, calm) {
     const age = t - q.at;
     if (age > 0 && age < 0.75) words(ctx, view, q.word, 20, q.y - age * 8, 14 * Math.min(1, age / 0.08) + 0.01, q.color);
   }
-  const say = (text, w, start, end, y) => {
-    if (t < start || t > end) return;
-    ctx.save();
-    ctx.translate(13, y);
-    const s = Math.min(1, (t - start) / 0.14);
-    ctx.scale(s, s);
-    box(ctx, 0, -11, w, 20, "#fff", 1.3, 8);
-    sign(ctx, text, w / 2, -0.8, 9, INK);
-    ctx.restore();
-  };
-  say("Uh oh.", 38, 1.6, 2.3, -104);
-  say("Growing pains.", 71, 5.45, 7.1, -114);
-
-  // The number everyone cares about, climbing with every pop.
-  const done = POPS.reduce((sum, q) => sum + ease((t - q.at) / 0.35), 0) / POPS.length;
-  const height = from * (to / from) ** done;
-  const y = Math.max(topEdge + 22, -196);
-  const mid = W > 170 ? 130 : left + W / 2; // clear of his speech on wide screens
-  box(ctx, mid - 37, y - 12, 74, 24, popping ? "#ffd23f" : "#fff6e0", 1.4, 6);
-  sign(ctx, formatExact(height), mid, y + 0.8, 16, INK);
+  bubble(ctx, t, "Uh oh.", 13, -104, 38, 1.6, 2.3);
+  bubble(ctx, t, "Growing pains.", 13, -114, 71, 5.45, 7.1);
+  heightSign(ctx, view, POPS, t, from, to, popping);
   ctx.restore();
 }
