@@ -4,6 +4,7 @@ import { drawChet, formatExact, formatHeight, pose } from "./chet.js";
 import { STEP, bodyScale, createRun, step } from "./sim.js";
 import { buildLevel } from "./level.js";
 import { INTRO_LENGTH, drawBar } from "./bar.js";
+import { fetchScores, online, saveScore, savedName } from "./leaderboard.js";
 import { createHouse, drawCoin, drawHouse, drawObstacle, drawObstacleBack } from "./house.js";
 
 const $ = (id) => document.getElementById(id);
@@ -52,7 +53,7 @@ addEventListener("pointerdown", (e) => {
   press(e.pointerId);
 });
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, (e) => held.delete(e.pointerId));
-addEventListener("touchstart", (e) => { if (!e.target.closest("button")) e.preventDefault(); }, { passive: false });
+addEventListener("touchstart", (e) => { if (!e.target.closest("button, #card")) e.preventDefault(); }, { passive: false });
 addEventListener("contextmenu", (e) => e.preventDefault());
 addEventListener("keydown", (e) => {
   if (e.code === "Escape" || e.code === "KeyP") {
@@ -78,9 +79,10 @@ document.addEventListener("visibilitychange", () => document.hidden && away());
 // ---- Screens --------------------------------------------------------------
 let mode = "title";
 let introTime = 0, clock = 0;
+let seed, inputs, steps; // enough to replay this run exactly
 let run, scene, fx, levelIndex = 0;
 
-function card({ title, line = "", result = "", foot = "", button, action, opening = false }) {
+function card({ title, line = "", result = "", foot = "", button, action, opening = false, save = false, board = false }) {
   $("title").textContent = title;
   $("line").textContent = line;
   $("result").textContent = result;
@@ -88,6 +90,12 @@ function card({ title, line = "", result = "", foot = "", button, action, openin
   $("go").textContent = button;
   $("go").onclick = action;
   $("again").hidden = !opening;
+  $("save").hidden = !(save && online);
+  $("board").hidden = !(board && online);
+  $("scores").hidden = true;
+  $("saved").textContent = "";
+  $("name").value = savedName();
+  $("send").disabled = false;
   $("card").hidden = false;
   $("hud").hidden = true;
   if (matchMedia("(hover: hover)").matches) $("go").focus({ preventScroll: true });
@@ -98,7 +106,7 @@ const tallest = () => (best ? `Tallest ever: ${formatExact(best)}` : "");
 function showTitle() {
   mode = "title";
   introTime = 0;
-  card({ title: "Tall Chet", line: "He's 6'5\" and he won't stop growing.", foot: tallest(), button: "Start", action: startIntro });
+  card({ title: "Tall Chet", line: "He's 6'5\" and he won't stop growing.", foot: tallest(), button: "Start", action: startIntro, board: true });
 }
 function startIntro() {
   mode = "intro";
@@ -112,7 +120,9 @@ $("skip").onclick = () => startLevel();
 
 function startLevel() {
   const level = CONFIG.levels[levelIndex];
-  run = createRun({ level, plan: buildLevel(level, Math.floor(Math.random() * 2 ** 32)) });
+  run = createRun({ level, plan: buildLevel(level, (seed = Math.floor(Math.random() * 2 ** 32))) });
+  inputs = [];
+  steps = 0;
   scene = createHouse();
   fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
   held.clear();
@@ -139,7 +149,7 @@ function resume() {
 $("pause").onclick = pause;
 
 function finish() {
-  const record = saveBest(run.height);
+  const record = saveBest(run.height) || run.height === best;
   const foot = record ? "Tallest ever!" : tallest();
   const cleared = run.status === "clear";
   mode = "done";
@@ -149,9 +159,54 @@ function finish() {
     line: cleared ? "Chet is now" : "You made it to",
     result: formatExact(run.height),
     foot: `${foot}\n${count(run.coins, "coin")}, ${count(run.shaves, "close shave")}`,
-    button: "Play again", action: startLevel, opening: true,
+    button: "Play again", action: startLevel, opening: true, save: true, board: true,
   });
 }
+
+// ---- Leaderboard ----------------------------------------------------------
+function listScores(scores, mine) {
+  $("scores").replaceChildren(...scores.map(({ name, height }, i) => {
+    const row = document.createElement("li");
+    for (const text of [String(i + 1), name, formatExact(height)]) row.append(Object.assign(document.createElement("span"), { textContent: text }));
+    row.classList.toggle("me", name === mine);
+    return row;
+  }));
+  $("scores").hidden = !scores.length;
+  $("scores").querySelector(".me")?.scrollIntoView({ block: "nearest" });
+}
+$("save").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("name").value.trim(), from = run;
+  if (!name) return $("name").focus();
+  $("name").blur();
+  $("send").disabled = true;
+  $("saved").textContent = "Saving...";
+  try {
+    const result = await saveScore(name, from.height, { seed, inputs });
+    if (mode !== "done" || run !== from) return;
+    $("save").hidden = $("board").hidden = $("again").hidden = true;
+    $("saved").textContent = result.improved ? `${result.name}, you're number ${result.rank}!` : `${result.name}, your best is still ${formatExact(result.best)}.`;
+    listScores(result.scores, result.name);
+  } catch (error) {
+    if (mode !== "done" || run !== from) return;
+    $("saved").textContent = error.message;
+    $("send").disabled = false;
+  }
+});
+$("board").onclick = async () => {
+  const back = mode === "title" ? showTitle : finish;
+  card({ title: "Tallest Chets", button: "Back", action: back });
+  $("saved").textContent = "Loading...";
+  const stillHere = () => $("title").textContent === "Tallest Chets";
+  try {
+    const scores = await fetchScores();
+    if (!stillHere()) return;
+    $("saved").textContent = scores.length ? "" : "Nobody yet. Be the first!";
+    listScores(scores, savedName());
+  } catch (error) {
+    if (stillHere()) $("saved").textContent = error.message;
+  }
+};
 
 // ---- Effects from sim events ----------------------------------------------
 const gained = (inches) => (inches < 12 ? `+${inches.toFixed(1)} in` : `+${formatHeight(inches)}`);
@@ -329,7 +384,10 @@ function advance(dt) {
   while (spare >= STEP) {
     spare -= STEP;
     if (run.status !== "play") continue;
-    step(run, { duck: held.size > 0 });
+    const duck = held.size > 0;
+    if (duck !== (inputs.length % 2 === 1)) inputs.push(steps);
+    step(run, { duck });
+    steps++;
     fx.inches += (run.level.speed * STEP * run.height) / 100;
     if (run.events.length) run.events.splice(0).forEach(handle);
     if (fx.freeze > 0) { spare = 0; break; }

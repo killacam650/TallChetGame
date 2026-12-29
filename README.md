@@ -10,9 +10,16 @@ Run `npm ci` once, then `npm run dev`, and open the address it prints. Run the c
 - `config.js`: every tuning value (speed, gaps, back meter, growth, bonuses).
 - `sim.js`: the rules, with no drawing. `level.js`: builds a random level and proves it is beatable before it is used.
 - `chet.js`: his rig. `bar.js`: the opening. `house.js`: Level 1's look. `main.js`: input, camera, screens.
+- `replay.js`: re-runs a finished game from its button presses. `leaderboard.js`: the browser's side of the leaderboard.
 - `test/`: the rules, the rig, and an automated player that must clear 300 random layouts with 0, 1 and 2 lumps.
 
 New pickups go in `ITEMS` in `sim.js`. New moves such as leaning add a field to the `input` passed to `step()`.
+
+## Friends leaderboard
+
+`server/index.js` is a small Cloudflare Worker with one SQLite-backed Durable Object. `GET /api/scores` lists the top 50 and `POST /api/scores` saves a run. The browser sends the level seed and button presses, and the server replays them with the same `sim.js` to work out the height itself. Each name keeps its best height and belongs to the browser that first used it. One browser can use several names, for passing the phone around.
+
+It stores the name, best height, time saved and a hash of a random device key. There are no accounts, and anyone with the link can see the names. Clearing browser data gives up the ability to update an old name.
 
 ## Publishing on Cloudflare
 

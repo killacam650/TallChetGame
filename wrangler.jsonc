@@ -1,9 +1,13 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "tallchetgame",
+  "main": "server/index.js",
   "compatibility_date": "2025-09-01",
   "workers_dev": true,
   "preview_urls": false,
-  // Only this folder is published.
-  "assets": { "directory": "./public" }
+  // Only this folder is published. /api/ goes to the leaderboard.
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // The saved scores live here. Renaming any of these would start an empty board.
+  "durable_objects": { "bindings": [{ "name": "BOARD", "class_name": "Board" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }]
 }

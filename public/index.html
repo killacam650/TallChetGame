@@ -26,7 +26,14 @@
   <p id="line"></p>
   <strong id="result"></strong>
   <p id="best"></p>
+  <form id="save" hidden>
+    <label for="name">Add your name to the leaderboard</label>
+    <div><input id="name" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Your name"><button id="send">Save</button></div>
+  </form>
+  <p id="saved" role="status"></p>
+  <ol id="scores" hidden></ol>
   <button id="go"></button>
+  <button id="board" class="quiet" hidden>Leaderboard</button>
   <button id="again" class="quiet" hidden>Watch the opening</button>
 </section>
 <noscript>Tall Chet needs JavaScript.</noscript>
