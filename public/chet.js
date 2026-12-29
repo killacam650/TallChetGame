@@ -43,8 +43,20 @@ export function formatHeight(inches) {
   return `${Math.floor(whole / 12)}'${whole % 12}"`;
 }
 
-/** duck: 0 standing to 1 fully ducked. height: inches. walk: radians. */
-export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, stride = 1, beer = false } = {}) {
+/** 6'5" with quarter inches while he is small enough for them to matter. */
+export function formatExact(inches) {
+  if (inches >= 240) return formatHeight(inches);
+  const quarters = Math.floor(inches * 4 + 1e-6);
+  const base = formatHeight(Math.floor(quarters / 4));
+  return base.slice(0, -1) + ["", "¼", "½", "¾"][quarters % 4] + '"';
+}
+
+/**
+ * duck: 0 standing to 1 fully ducked. height: inches. walk: radians.
+ * swig: 0 to 1, bottle to mouth. bonk: 1 at impact, fading to 0.
+ * lumps: how many, and lumpSize: how grown the newest one is, 0 to 1.
+ */
+export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, stride = 1, beer = false, swig = 0, bonk = 0, lumps = 0, lumpSize = 1, strain = 0 } = {}) {
   const d = clamp(duck, 0, 1);
   const k = (height / CONFIG.chet.startHeight) ** (CONFIG.chet.headGrowth - 1);
   const head = 14 * k,
@@ -69,19 +81,31 @@ export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, s
   const legs = [0, Math.PI].map((offset) => {
     const a = walk + offset;
     const lift = Math.max(0, Math.sin(a)) * 4.5 * k * stride;
-    const foot = { x: Math.cos(a) * step, y: -ankle - lift };
+    // The planted foot moves at a steady pace so it doesn't slide on the floor.
+    const turn = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const across = turn > Math.PI ? turn / (Math.PI / 2) - 3 : Math.cos(a);
+    const foot = { x: across * step, y: -ankle - lift };
     return { hip, knee: joint(hip, foot, bone), foot, tilt: lift / (9 * k) };
   });
 
+  const headAt = { x: shoulder.x + mix(0.9, 3.4, d) * k, y: top + head / 2 };
   const swing = Math.cos(walk) * 0.32 * stride;
   const armLen = torso * 0.54;
   const socket = { x: shoulder.x - 0.5 * k, y: shoulder.y + 2.6 * k };
   const arms = [-1, 1].map((side) => {
     const holding = beer && side > 0; // far arm: his left hand, as in the photo
     const up = holding ? 0.3 + swing * 0.15 : mix(swing * side + 0.02, side < 0 ? 0.1 : 0.6, d);
-    const elbow = from(socket, up, armLen);
+    let elbow = from(socket, up, armLen);
     const bend = holding ? 1.55 : mix(0.22, side < 0 ? 1.3 : 1.05, d);
-    const hand = from(elbow, up + bend, armLen);
+    let hand = from(elbow, up + bend, armLen);
+    if (holding && swig > 0) {
+      const mouth = { x: headAt.x + 12.5 * k, y: headAt.y + 0.5 * k };
+      hand = { x: mix(hand.x, mouth.x, swig), y: mix(hand.y, mouth.y, swig) };
+      const dx = hand.x - socket.x, dy = hand.y - socket.y, l = Math.hypot(dx, dy) || 1;
+      const out = Math.sqrt(Math.max(0, armLen * armLen - (l * l) / 4));
+      elbow = { x: (socket.x + hand.x) / 2 - (dy / l) * out, y: (socket.y + hand.y) / 2 + (dx / l) * out };
+      if (elbow.y < hand.y) elbow = { x: (socket.x + hand.x) / 2 + (dy / l) * out, y: (socket.y + hand.y) / 2 - (dx / l) * out };
+    }
     return { shoulder: socket, elbow, hand };
   });
 
@@ -89,7 +113,8 @@ export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, s
     duck: d, k, beer, lean, top, hip, shoulder, torso, bone, armLen,
     near: { leg: legs[1], arm: arms[0] },
     far: { leg: legs[0], arm: arms[1] },
-    head: { x: shoulder.x + mix(0.9, 3.4, d) * k, y: top + head / 2, scale: k, tilt: d * 0.1 },
+    swig, bonk, lumps, lumpSize, strain,
+    head: { ...headAt, scale: k, tilt: -0.32 * bonk - 0.1 * swig },
   };
 }
 
@@ -181,7 +206,12 @@ export function drawChet(ctx, p, look = LOOK) {
       ctx.stroke();
       ctx.lineCap = "round";
     }
-    if (far && p.beer) bottle(hand);
+    if (far && p.beer) {
+      ctx.save();
+      ctx.translate(hand.x + 1.2 * k * (1 - p.swig), hand.y + 3.2 * k * (1 - p.swig));
+      drawBottle(ctx, k, mix(0.12, -1.85, p.swig), look);
+      ctx.restore();
+    }
     ctx.save();
     ctx.translate(hand.x, hand.y);
     ctx.rotate(-Math.atan2(hand.x - elbow.x, hand.y - elbow.y));
@@ -207,25 +237,6 @@ export function drawChet(ctx, p, look = LOOK) {
       }
       ctx.restore();
     }
-  };
-
-  const bottle = (hand) => {
-    ctx.save();
-    ctx.translate(hand.x + 1.2 * k, hand.y + 3.2 * k);
-    ctx.rotate(0.12);
-    ctx.scale(k, k);
-    ctx.beginPath();
-    ctx.moveTo(-2, 1.6);
-    ctx.lineTo(-2, -5.2);
-    ctx.quadraticCurveTo(-0.9, -6.6, -0.9, -10.6);
-    ctx.lineTo(0.9, -10.6);
-    ctx.quadraticCurveTo(0.9, -6.6, 2, -5.2);
-    ctx.lineTo(2, 1.6);
-    shape(look.bottle, 0.9);
-    ctx.fillStyle = look.label;
-    ctx.fillRect(-0.9, -10, 1.8, 2);
-    ctx.fillRect(-1.55, -4.6, 3.1, 2.6);
-    ctx.restore();
   };
 
   const blob = (x, y, r, seed) => {
@@ -316,11 +327,42 @@ export function drawChet(ctx, p, look = LOOK) {
   ctx.restore();
 }
 
+/** The bottle, drawn around the hand that holds it. Base is 1.6 units below. */
+export function drawBottle(ctx, k, angle = 0, look = LOOK) {
+  ctx.save();
+  ctx.rotate(angle);
+  ctx.scale(k, k);
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(-2, 1.6);
+  ctx.lineTo(-2, -5.2);
+  ctx.quadraticCurveTo(-0.9, -6.6, -0.9, -10.6);
+  ctx.lineTo(0.9, -10.6);
+  ctx.quadraticCurveTo(0.9, -6.6, 2, -5.2);
+  ctx.lineTo(2, 1.6);
+  ctx.closePath();
+  ctx.fillStyle = look.bottle;
+  ctx.fill();
+  ctx.strokeStyle = look.outline;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  ctx.fillStyle = look.label;
+  ctx.fillRect(-0.9, -10, 1.8, 2);
+  ctx.fillRect(-1.55, -4.6, 3.1, 2.6);
+  ctx.restore();
+}
+
 function drawHead(ctx, p, look) {
   const d = p.duck;
   ctx.save();
   ctx.translate(p.head.x, p.head.y);
   ctx.scale(p.head.scale, p.head.scale);
+  // Pivot at the neck, and squash downward on impact.
+  ctx.translate(-0.6, 6);
+  ctx.rotate(p.head.tilt);
+  ctx.scale(1 + 0.18 * p.bonk, 1 - 0.24 * p.bonk);
+  ctx.translate(0.6, -6);
+  drawLumps(ctx, p, look);
   // Local space: hair top at -7, chin at 7.
   const outline = (w = 0.95) => {
     ctx.strokeStyle = look.outline;
@@ -385,6 +427,35 @@ function drawHead(ctx, p, look) {
   ctx.fill();
   outline();
 
+  if (p.strain > 0) {
+    face();
+    ctx.globalAlpha = 0.45 * p.strain;
+    ctx.fillStyle = "#e8402a";
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  if (p.bonk > 0.12) {
+    // Knocked silly: crossed-out eyes and a big yell.
+    ctx.beginPath();
+    for (const x of [0.2, 3.5]) {
+      ctx.moveTo(x - 1, -1.8); ctx.lineTo(x + 1, 0.2);
+      ctx.moveTo(x + 1, -1.8); ctx.lineTo(x - 1, 0.2);
+    }
+    outline(0.8);
+    ctx.beginPath();
+    ctx.ellipse(2, 3.9, 1.7, 1.7, 0, 0, 7);
+    ctx.fillStyle = "#7a2f2a";
+    ctx.fill();
+    outline(0.6);
+    ctx.beginPath();
+    ctx.ellipse(2, 4.9, 1, 0.6, 0, 0, 7);
+    ctx.fillStyle = "#f08a86";
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
   // Eyes roll up toward whatever is about to hit him.
   const open = 1 + d * 0.35;
   for (const [x, w] of [[0.3, 1.15], [3.5, 0.95]]) {
@@ -446,4 +517,24 @@ function drawHead(ctx, p, look) {
     outline(0.4);
   }
   ctx.restore();
+}
+
+// Lumps stack up, exactly as tall as the extra height that can hit things.
+function drawLumps(ctx, p, look) {
+  const each = CONFIG.bonk.lump / (1 + CONFIG.bonk.grow * p.lumps) / p.head.scale;
+  let y = -6.9;
+  for (let i = 0; i < p.lumps; i++) {
+    const size = i === p.lumps - 1 ? p.lumpSize : 1;
+    const h = each * size, w = (3 - i * 0.7) * Math.min(1, 0.3 + size);
+    ctx.beginPath();
+    ctx.moveTo(0.3 - w, y + 1);
+    ctx.bezierCurveTo(0.3 - w, y - h * 1.33, 0.3 + w, y - h * 1.33, 0.3 + w, y + 1);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 ? "#ff9f8f" : "#f77f77";
+    ctx.fill();
+    ctx.strokeStyle = look.outline;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    y -= h;
+  }
 }

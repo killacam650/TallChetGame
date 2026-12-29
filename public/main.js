@@ -1,0 +1,381 @@
+// The browser side: input, camera, screens, and drawing what sim.js decides.
+import { CONFIG } from "./config.js";
+import { drawChet, formatExact, formatHeight, pose } from "./chet.js";
+import { STEP, bodyScale, createRun, step } from "./sim.js";
+import { buildLevel } from "./level.js";
+import { INTRO_LENGTH, drawBar } from "./bar.js";
+import { createHouse, drawCoin, drawHouse, drawObstacle, drawObstacleBack } from "./house.js";
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("stage"), ctx = canvas.getContext("2d");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const OUCH = ["BONK!", "OW!", "DOINK!", "MY HEAD!", "WHO PUT THAT THERE?"];
+const INK = "#33241f";
+
+// ---- Saved best -----------------------------------------------------------
+const KEY = "tall-chet-tallest";
+let best = 0;
+try { best = Number(localStorage.getItem(KEY)) || 0; } catch { /* storage is off */ }
+function saveBest(height) {
+  if (!(height > best)) return false;
+  best = height;
+  try { localStorage.setItem(KEY, String(height)); } catch { /* keep it for this visit */ }
+  return true;
+}
+
+// ---- Camera ---------------------------------------------------------------
+const view = {};
+function resize() {
+  const w = innerWidth, h = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const unit = Math.min(w / 126, h / 190);
+  const floor = h * 0.8, chetX = w * 0.29;
+  Object.assign(view, {
+    dpr, unit, floor, chetX,
+    left: -chetX / unit, right: (w - chetX) / unit,
+    topEdge: -floor / unit, bottom: (h - floor) / unit,
+  });
+}
+addEventListener("resize", resize);
+resize();
+
+// ---- Input ----------------------------------------------------------------
+const held = new Set();
+const press = (id) => {
+  held.add(id);
+  if (mode === "paused") resume();
+};
+addEventListener("pointerdown", (e) => {
+  if (e.target.closest("button, #card") || e.button > 0) return;
+  if (mode === "intro" && introTime > 0.6) startLevel(); // tap to skip
+  press(e.pointerId);
+});
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, (e) => held.delete(e.pointerId));
+addEventListener("touchstart", (e) => { if (!e.target.closest("button")) e.preventDefault(); }, { passive: false });
+addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("keydown", (e) => {
+  if (e.code === "Escape" || e.code === "KeyP") {
+    if (!e.repeat) mode === "paused" ? resume() : pause();
+    return;
+  }
+  if (e.code !== "Space" && e.code !== "ArrowDown") return;
+  // On a card, let the space bar press the focused button as usual.
+  if (!$("card").hidden && mode !== "paused") return;
+  e.preventDefault();
+  if (e.repeat) return;
+  if (mode === "intro") startLevel();
+  press("key");
+});
+addEventListener("keyup", (e) => {
+  if (e.code !== "Space" && e.code !== "ArrowDown") return;
+  if (held.delete("key")) e.preventDefault();
+});
+const away = () => { held.clear(); pause(); };
+addEventListener("blur", away);
+document.addEventListener("visibilitychange", () => document.hidden && away());
+
+// ---- Screens --------------------------------------------------------------
+let mode = "title";
+let introTime = 0, clock = 0;
+let run, scene, fx, levelIndex = 0;
+
+function card({ title, line = "", result = "", foot = "", button, action, opening = false }) {
+  $("title").textContent = title;
+  $("line").textContent = line;
+  $("result").textContent = result;
+  $("best").textContent = foot;
+  $("go").textContent = button;
+  $("go").onclick = action;
+  $("again").hidden = !opening;
+  $("card").hidden = false;
+  $("hud").hidden = true;
+  if (matchMedia("(hover: hover)").matches) $("go").focus({ preventScroll: true });
+}
+const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const tallest = () => (best ? `Tallest ever: ${formatExact(best)}` : "");
+
+function showTitle() {
+  mode = "title";
+  introTime = 0;
+  card({ title: "Tall Chet", line: "He's 6'5\" and he won't stop growing.", foot: tallest(), button: "Start", action: startIntro });
+}
+function startIntro() {
+  mode = "intro";
+  introTime = 0;
+  held.clear();
+  $("card").hidden = $("hud").hidden = true;
+  $("skip").hidden = false;
+}
+$("again").onclick = startIntro;
+$("skip").onclick = () => startLevel();
+
+function startLevel() {
+  const level = CONFIG.levels[levelIndex];
+  run = createRun({ level, plan: buildLevel(level, Math.floor(Math.random() * 2 ** 32)) });
+  scene = createHouse();
+  fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
+  held.clear();
+  mode = "play";
+  $("card").hidden = $("skip").hidden = true;
+  $("hud").hidden = false;
+  shown = {};
+  document.activeElement?.blur();
+}
+function pause() {
+  if (mode !== "play") return;
+  mode = "paused";
+  held.clear();
+  card({ title: "Paused", line: "Tap anywhere to carry on.", button: "Carry on", action: resume });
+}
+function resume() {
+  if (mode !== "paused") return;
+  mode = "play";
+  $("card").hidden = true;
+  $("hud").hidden = false;
+  document.activeElement?.blur();
+  last = performance.now();
+}
+$("pause").onclick = pause;
+
+function finish() {
+  const record = saveBest(run.height);
+  const foot = record ? "Tallest ever!" : tallest();
+  const cleared = run.status === "clear";
+  mode = "done";
+  $("hint").hidden = true;
+  card({
+    title: cleared ? `${run.level.name}: done!` : "Game over",
+    line: cleared ? "Chet is now" : "You made it to",
+    result: formatExact(run.height),
+    foot: `${foot}\n${count(run.coins, "coin")}, ${count(run.shaves, "close shave")}`,
+    button: "Play again", action: startLevel, opening: true,
+  });
+}
+
+// ---- Effects from sim events ----------------------------------------------
+const gained = (inches) => (inches < 12 ? `+${inches.toFixed(1)} in` : `+${formatHeight(inches)}`);
+function burst(x, y, color, count, speed) {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + Math.random();
+    fx.bits.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed - 14, life: 0.55, color, spin: a });
+  }
+}
+function pop(text, x, y, color, size = 8) {
+  fx.pops.push({ text, x, y, color, size, age: 0 });
+}
+function handle(e) {
+  const top = -100 * (1 - (1 - CONFIG.chet.duckRatio) * run.duck);
+  if (e.type === "coin") {
+    fx.up = 0.18;
+    burst(15, top + 2, "#ffd23f", 5, 24);
+    pop(gained(e.gain), 12, top - 8, "#ffd23f", 8);
+  } else if (e.type === "shave") {
+    fx.up = 0.25;
+    pop(e.combo > 1 ? `Close shave x${e.combo}` : "Close shave!", 16, top - 19, "#fff", 8);
+    pop(gained(e.gain), 16, top - 10, "#ffd23f", 7);
+  } else if (e.type === "backOut") {
+    pop("MY BACK!", 14, -112, "#ff8f7a", 11);
+  } else if (e.type === "bonk") {
+    fx.bonk = 1;
+    fx.lump = 0;
+    fx.freeze = CONFIG.bonk.freeze;
+    fx.shake = calm.matches ? 0 : 1;
+    fx.swings.set(e.obstacle, 0);
+    burst(4, top, "#fff3a8", 9, 52);
+    pop(OUCH[Math.floor(Math.random() * OUCH.length)], 14, top - 12, "#ff6b52", 11);
+    navigator.vibrate?.(45);
+  }
+}
+
+// ---- HUD ------------------------------------------------------------------
+let shown = {};
+const set = (key, value, apply) => {
+  if (shown[key] === value) return;
+  shown[key] = value;
+  apply(value);
+};
+const HEART = (full) => `<svg viewBox="0 0 24 24"><path d="M12 21C3 14 2 9.500 4 6.500 6.500 3 10.500 4 12 7.500 13.500 4 17.500 3 20 6.500 22 9.500 21 14 12 21Z" fill="${full ? "#e2593f" : "#0002"}" stroke="${INK}" stroke-width="2.500" stroke-linejoin="round"/></svg>`;
+function hud() {
+  set("height", formatExact(run.height), (v) => ($("height").textContent = v));
+  set("up", fx.up > 0, (v) => $("height").classList.toggle("up", v));
+  set("lives", run.lives, (v) => {
+    $("lives").innerHTML = Array.from({ length: CONFIG.bonk.lives }, (_, i) => HEART(i < v)).join("");
+    $("lives").setAttribute("aria-label", `${v} lives left`);
+  });
+  $("meter").firstChild.style.transform = `scaleX(${run.meter})`;
+  set("heat", run.lock > 0 || run.meter > 0.75 ? "hot" : run.meter > 0.45 ? "warm" : "", (v) => ($("meter").className = v));
+  set("locked", run.lock > 0, (v) => $("meter").parentNode.classList.toggle("locked", v));
+  $("progress").firstChild.style.transform = `scaleX(${Math.min(1, run.t / run.level.length)})`;
+
+  // Teach by moment: how to duck, then why not to hold it forever.
+  if (run.duck > 0.3) fx.ducked = true;
+  if (run.lock > 0) fx.backTip = 2.5;
+  const tip = run.status !== "play" ? ""
+    : !fx.ducked && run.t < 9 ? "Hold the screen or spacebar to duck"
+    : fx.backTip > 0 ? "Let go between ducks to rest his back" : "";
+  set("tip", tip, (v) => { $("hint").textContent = v; $("hint").hidden = !v; });
+}
+
+// ---- Drawing --------------------------------------------------------------
+const toUnits = (shakeX = 0, shakeY = 0) => {
+  const { dpr, unit, chetX, floor } = view;
+  ctx.setTransform(dpr * unit, 0, 0, dpr * unit, dpr * (chetX + shakeX * unit), dpr * (floor + shakeY * unit));
+};
+function iris(open) {
+  if (open >= 1) return;
+  const { left, right, topEdge, bottom } = view;
+  const far = Math.hypot(Math.max(-left, right), Math.max(-topEdge, bottom)) + 10;
+  ctx.beginPath();
+  ctx.rect(left - 5, topEdge - 5, right - left + 10, bottom - topEdge + 10);
+  const r = Math.max(0, far * open * open);
+  ctx.moveTo(2 + r, -80);
+  ctx.arc(2, -80, r, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill("evenodd");
+}
+function words(text, x, y, size, color) {
+  ctx.font = `800 ${size}px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  // Keep long shouts on narrow screens.
+  const room = view.right - 3 - ctx.measureText(text).width;
+  x = Math.max(view.left + 3, Math.min(x, room));
+  ctx.lineJoin = "round";
+  ctx.lineWidth = size * 0.32;
+  ctx.strokeStyle = INK;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+function drawPlay() {
+  const shake = fx.shake * CONFIG.bonk.shake;
+  toUnits(Math.sin(clock * 71) * shake, Math.cos(clock * 57) * shake);
+  const { ceiling } = run.level;
+  // Draw a little past the screen so the shake never shows an edge.
+  const wide = { left: view.left - 4, right: view.right + 4, topEdge: view.topEdge - 4, bottom: view.bottom + 4 };
+  drawHouse(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock, ceiling });
+
+  const visible = run.obstacles.filter((o) => o.x - run.dist < view.right + 5 && o.x + o.width + 24 - run.dist > view.left);
+  for (const o of visible) drawObstacleBack(ctx, o, o.x - run.dist);
+  for (const i of run.items) {
+    const x = i.x - run.dist;
+    if (!i.taken && x > view.left - 6 && x < view.right + 6) drawCoin(ctx, x, i.y, CONFIG.coin.radius, clock);
+  }
+
+  const over = run.status === "over";
+  ctx.fillStyle = "#33241f33";
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 17, 1.8, 0, 0, 7);
+  ctx.fill();
+  const blink = run.invincible > 0 && run.status === "play" && fx.bonk < 0.4 && Math.floor(clock * 12) % 2;
+  ctx.save();
+  ctx.globalAlpha = blink ? 0.45 : 1;
+  const size = bodyScale(run.lumps);
+  ctx.scale(size, size);
+  const p = pose({
+    duck: over ? Math.min(1, fx.ending * 1.1) : run.duck,
+    height: run.height, walk: fx.walk, stride: over ? 0.5 : CONFIG.chet.stride,
+    bonk: over ? 0.5 + 0.2 * Math.sin(clock * 6) : fx.bonk,
+    lumps: run.lumps, lumpSize: fx.lump,
+    strain: run.lock > 0 ? 1 : Math.max(0, (run.meter - 0.5) * 2),
+  });
+  drawChet(ctx, p);
+  if (over || fx.bonk > 0.05)
+    for (let i = 0; i < 4; i++) {
+      const a = clock * 5 + (i * Math.PI) / 2;
+      star(p.head.x + Math.cos(a) * 13 * p.k, p.top - 3 * p.k + Math.sin(a) * 3 * p.k, 2.6 * p.k, a);
+    }
+  ctx.restore();
+
+  // Obstacles pass in front, so it's clear what is about to hit him.
+  for (const o of visible) {
+    const age = fx.swings.get(o);
+    drawObstacle(ctx, o, o.x - run.dist, ceiling, age === undefined ? 0 : Math.sin(age * 13) * 0.4 * Math.exp(-age * 2.6));
+  }
+  for (const b of fx.bits) star(b.x, b.y, 2.4 * Math.min(1, b.life * 3), b.spin, b.color);
+  for (const w of fx.pops) {
+    const grow = Math.min(1, w.age / 0.1);
+    ctx.globalAlpha = Math.min(1, (1 - w.age) * 4);
+    words(w.text, w.x, w.y - w.age * 9, w.size * grow + 0.01, w.color);
+  }
+  ctx.globalAlpha = 1;
+  iris(fx.iris);
+}
+function star(x, y, r, a, color = "#ffd23f") {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const q = i % 2 ? r * 0.48 : r;
+    ctx.lineTo(x + Math.cos(a + (i * Math.PI) / 5) * q, y + Math.sin(a + (i * Math.PI) / 5) * q);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+}
+
+// ---- Loop -----------------------------------------------------------------
+let last = performance.now(), spare = 0;
+function advance(dt) {
+  if (fx.freeze > 0) {
+    fx.freeze -= dt;
+    return;
+  }
+  const before = run.dist;
+  spare += dt;
+  while (spare >= STEP) {
+    spare -= STEP;
+    if (run.status !== "play") continue;
+    step(run, { duck: held.size > 0 });
+    fx.inches += (run.level.speed * STEP * run.height) / 100;
+    if (run.events.length) run.events.splice(0).forEach(handle);
+    if (fx.freeze > 0) { spare = 0; break; }
+  }
+  if (run.status === "clear") { // stroll on behind the card
+    run.dist += run.level.speed * dt;
+    run.duck = Math.max(0, run.duck - dt / CONFIG.duck.upTime);
+    run.meter = Math.max(0, run.meter - dt * CONFIG.back.drain);
+    fx.inches += (run.level.speed * dt * run.height) / 100;
+  }
+  fx.walk -= ((run.dist - before) * Math.PI) / (47.7 * 0.38 * CONFIG.chet.stride);
+  fx.bonk = Math.max(0, fx.bonk - dt / 0.75);
+  fx.shake = Math.max(0, fx.shake - dt / 0.3);
+  fx.lump = Math.min(1, fx.lump + dt / 0.35);
+  fx.iris = Math.min(1, fx.iris + dt / 0.6);
+  fx.up -= dt;
+  fx.backTip -= dt;
+  for (const [o, age] of fx.swings) fx.swings.set(o, age + dt);
+  for (const b of fx.bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 90 * dt; b.life -= dt; b.spin += dt * 6; }
+  for (const w of fx.pops) w.age += dt;
+  fx.bits = fx.bits.filter((b) => b.life > 0);
+  fx.pops = fx.pops.filter((w) => w.age < 1);
+  if (run.status !== "play") {
+    fx.ending += dt;
+    if (mode === "play" && fx.ending > (run.status === "over" ? 1.5 : 0.6)) finish();
+  }
+}
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
+  last = now;
+  if (mode !== "paused") clock += dt;
+  if (mode === "title" || mode === "intro") {
+    if (mode === "intro") introTime += dt;
+    toUnits();
+    drawBar(ctx, view, introTime, clock);
+    if (mode === "intro") iris(Math.max(0, (INTRO_LENGTH - introTime) / 0.7));
+    if (introTime >= INTRO_LENGTH) startLevel();
+  } else {
+    if (mode !== "paused") advance(dt);
+    drawPlay();
+    hud();
+  }
+  requestAnimationFrame(frame);
+}
+
+// Lets the automated browser test look at the game without changing it.
+window.tallChet = { get run() { return run; }, get mode() { return mode; }, held };
+showTitle();
+requestAnimationFrame(frame);

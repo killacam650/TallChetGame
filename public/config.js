@@ -1,12 +1,61 @@
-// Every tuning value for Tall Chet lives here. Heights are in inches.
+// Every tuning value for Tall Chet lives here.
+// Distances are in "units": Chet's own standing height is always 100 units, at
+// any real size, because the camera zooms out as he grows. So a gap of 70 means
+// "70% of his height" whether he is 6 feet or 600 feet tall. Times are seconds.
 export const CONFIG = {
   chet: {
-    startHeight: 77, // 6'5"
+    startHeight: 77, // inches: 6'5"
+    doubleEvery: 40, // seconds for his height to double
     // How much of his growth his head and limb thickness share.
     // 1 = he scales up evenly, 0 = his head never grows at all.
-    // They always scale evenly in both directions, so his face never stretches.
     headGrowth: 0.78,
-    // Height when fully ducked, as a share of his standing height.
-    duckRatio: 0.5,
+    duckRatio: 0.5, // height when fully ducked, as a share of standing height
+    headBack: 7, // how far his head reaches behind and in front, for hits
+    headFront: 7,
+    stride: 1.15,
   },
+  duck: {
+    downTime: 0.55, // hold this long to get all the way down
+    upTime: 0.26, // release: time to stand back up from the bottom
+  },
+  back: {
+    fillShallow: 0.24, // meter per second for a slight duck (1 = full meter)
+    fillDeep: 0.44, // meter per second at the very bottom
+    drain: 0.6, // meter per second while standing
+    popTime: 0.12, // how fast he springs upright when it fills
+    lockTime: 0.75, // how long he then can't duck
+  },
+  bonk: {
+    lives: 3,
+    grow: 0.01, // taller by this share per bonk, for the rest of the level
+    lump: 2.5, // height of each lump in units; lumps count as part of his head
+    invincible: 1.3,
+    freeze: 0.09, // tiny pause on impact
+    shake: 2.2,
+  },
+  bonus: {
+    coin: 0.005, // each coin makes him 0.5% taller
+    shave: 0.005, // each close shave, multiplied by the combo
+    shaveGap: 5, // clear an obstacle by less than this for a close shave
+    maxCombo: 5,
+  },
+  coin: { height: 92, radius: 4.5 },
+  levels: [
+    {
+      id: "house",
+      name: "The House",
+      length: 45,
+      speed: 50, // units per second
+      ceiling: 126,
+      firstObstacle: 3.4,
+      clearFinish: 2.6, // quiet seconds at the end
+      gapEasy: 86, // highest gap, used at the start
+      gapHard: 64, // lowest gap, used by the end
+      restEasy: 1.75, // seconds of standing room between obstacles
+      restHard: 1.05,
+      pairChance: 0.22, // two obstacles close together
+      coinChance: 0.6,
+      kinds: { door: [9, 11], lamp: [13, 17] }, // widths
+    },
+  ],
 };

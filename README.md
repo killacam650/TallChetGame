@@ -2,14 +2,17 @@
 
 A mobile-first browser game about a man who is far too tall for the world. Plain HTML, CSS and JavaScript with Canvas.
 
-**Status: stage 1, character design. There is no game yet.**
+**Status: stage 2. The bar opening and Level 1 are playable. Levels 2 to 5, sound and final polish are not built yet.**
 
 Run `npm ci` once, then `npm run dev`, and open the address it prints. Run the checks with `npm test`.
 
 - `public/`: everything on the website. There is no build step.
-- `public/config.js`: every tuning value.
-- `public/chet.js`: his rig. `pose()` is pure geometry and `drawChet()` paints it.
-- `public/design.js`, `public/index.html`: the design sheet, replaced by the game at stage 2.
+- `config.js`: every tuning value (speed, gaps, back meter, growth, bonuses).
+- `sim.js`: the rules, with no drawing. `level.js`: builds a random level and proves it is beatable before it is used.
+- `chet.js`: his rig. `bar.js`: the opening. `house.js`: Level 1's look. `main.js`: input, camera, screens.
+- `test/`: the rules, the rig, and an automated player that must clear 300 random layouts with 0, 1 and 2 lumps.
+
+New pickups go in `ITEMS` in `sim.js`. New moves such as leaning add a field to the `input` passed to `step()`.
 
 ## Publishing on Cloudflare
 
