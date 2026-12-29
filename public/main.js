@@ -1,24 +1,26 @@
 // The browser side: input, camera, screens, and drawing what sim.js decides.
 import { CONFIG } from "./config.js";
 import { drawChet, formatExact, formatHeight, pose } from "./chet.js";
-import { STEP, afterSpurt, bodyScale, createRun, step } from "./sim.js";
+import { STEP, afterSpurt, bodyScale, createRun, gapAt, step } from "./sim.js";
 import { buildLevel } from "./level.js";
 import { createSound } from "./sound.js";
 import { INTRO_CUES, INTRO_LENGTH, drawBar } from "./bar.js";
 import { fetchScores, online, saveScore, savedName } from "./leaderboard.js";
 import * as busSpurt from "./spurt-bus.js";
 import * as weddingSpurt from "./spurt-wedding.js";
+import * as sfSpurt from "./spurt-sf.js";
 import { drawCoin, star, words as lettering } from "./paint.js";
 import * as house from "./house.js";
 import * as bus from "./bus.js";
 import * as wedding from "./wedding.js";
+import * as sf from "./sf.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const OUCH = ["BONK!", "OW!", "DOINK!", "MY HEAD!", "WHO PUT THAT THERE?"];
-const LOOKS = { house, bus, wedding };
-const SPURTS = { bus: busSpurt, wedding: weddingSpurt }; // the scene before each level
+const LOOKS = { house, bus, wedding, sf };
+const SPURTS = { bus: busSpurt, wedding: weddingSpurt, sf: sfSpurt }; // the scene before each level
 const INK = "#33241f";
 
 // ---- Saved best -----------------------------------------------------------
@@ -188,7 +190,7 @@ function startLevel() {
   inputs = [];
   steps = 0;
   scene = LOOKS[level.id].create(arrived);
-  fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, streak: 0, lastCoin: -9, lost: 0, dark: false, caught: false, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
+  fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, streak: 0, lastCoin: -9, lost: 0, twist: false, caught: false, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
   held.clear();
   mode = "play";
   sound.music(level.id);
@@ -388,14 +390,22 @@ function darkness() {
   return fade < 1 && !calm.matches && age < 0.7 ? fade * (Math.floor(age * 14) % 2 ? 0.35 : 1) : fade;
 }
 
+/** 0 still, 1 shaking. */
+function quaking() {
+  const { quake } = run.level;
+  if (!quake || run.status !== "play") return 0;
+  return Math.max(0, Math.min(1, (run.t - quake.from) * 2, (quake.to - run.t) * 2));
+}
+
 function drawPlay() {
-  const shake = fx.shake * CONFIG.bonk.shake;
+  const quake = quaking();
+  const shake = fx.shake * CONFIG.bonk.shake + (calm.matches ? 0 : quake * 0.6);
   toUnits(Math.sin(clock * 71) * shake, Math.cos(clock * 57) * shake);
   const { ceiling } = run.level;
   // Draw a little past the screen so the shake never shows an edge.
   const wide = { left: view.left - 4, right: view.right + 4, topEdge: view.topEdge - 4, bottom: view.bottom + 4 };
   const look = LOOKS[run.level.id];
-  look.draw(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock, ceiling });
+  look.draw(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock, ceiling, quake });
 
   const dark = darkness();
   if (dark > 0) {
@@ -412,7 +422,8 @@ function drawPlay() {
   const shown = (x) => (dark > 0 ? 1 - dark * Math.min(1, Math.max(0, (x - run.level.blackout.reveal) / 14)) : 1);
 
   const visible = run.obstacles.filter((o) => o.x - run.dist < view.right + 5 && o.x + o.width + 26 - run.dist > view.left);
-  for (const o of visible) look.drawObstacleBack(ctx, o, o.x - run.dist);
+  const now = (o) => (o.bob ? { ...o, gap: gapAt(o, run.t, run.level) } : o); // where the quake has it
+  for (const o of visible) look.drawObstacleBack(ctx, now(o), o.x - run.dist);
   for (const i of run.items) {
     const x = i.x - run.dist;
     ctx.globalAlpha = shown(x);
@@ -449,9 +460,10 @@ function drawPlay() {
   for (const o of visible) {
     const age = fx.swings.get(o);
     ctx.globalAlpha = shown(o.x - run.dist);
-    look.drawObstacle(ctx, o, o.x - run.dist, ceiling, age === undefined ? 0 : Math.sin(age * 13) * 0.4 * Math.exp(-age * 2.6), clock);
+    look.drawObstacle(ctx, now(o), o.x - run.dist, ceiling, age === undefined ? 0 : Math.sin(age * 13) * 0.4 * Math.exp(-age * 2.6), clock);
   }
   ctx.globalAlpha = 1;
+  look.drawOver?.(ctx, wide, { inches: fx.inches, height: run.height, time: clock, ceiling });
   if (run.status === "clear" && look.finale) {
     const { hand } = p.far.arm;
     look.drawFinale(ctx, view, { x: hand.x * size, y: hand.y * size }, fx.ending, clock);
@@ -491,14 +503,14 @@ function advance(dt) {
     run.meter = Math.max(0, run.meter - dt * CONFIG.back.drain);
     fx.inches += (run.level.speed * dt * run.height) / 100;
   }
-  const { blackout } = run.level, look = LOOKS[run.level.id];
-  if (blackout && run.status === "play") {
-    const out = run.t >= blackout.from && run.t < blackout.to;
-    if (out !== fx.dark) {
-      fx.dark = out;
-      sound.play(out ? "powerCut" : "powerUp");
-      sound.muffle(out);
-      pop(out ? "THE DJ BLEW A FUSE!" : "AND WE'RE BACK!", 10, -116, out ? "#8fdcff" : "#ffd23f", 9.5);
+  const { blackout, quake } = run.level, look = LOOKS[run.level.id], when = blackout ?? quake;
+  if (when && run.status === "play") {
+    const on = run.t >= when.from && run.t < when.to;
+    if (on !== fx.twist) {
+      fx.twist = on;
+      sound.play(look.twist.sounds[on ? 0 : 1]);
+      if (blackout) sound.muffle(on);
+      pop(on ? look.twist.start : look.twist.end, 10, -116, on ? "#8fdcff" : "#ffd23f", 9.5);
     }
   }
   if (run.status === "clear" && look.finale && !fx.caught && fx.ending > look.finale.catchAt) {

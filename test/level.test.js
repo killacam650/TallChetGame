@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CONFIG } from "../public/config.js";
-import { STEP, bodyScale, createRun, headTop, step } from "../public/sim.js";
+import { STEP, bodyScale, createRun, gapAt, headTop, step } from "../public/sim.js";
 import { buildLevel, isBeatable, tryLevel } from "../public/level.js";
 import { pose } from "../public/chet.js";
 
@@ -88,5 +88,31 @@ test("In the dark, everything shows up with time to react", () => {
     if (!blackout) continue;
     assert.ok((blackout.reveal - CONFIG.chet.headFront) / speed > CONFIG.duck.downTime + 0.6);
     assert.ok(blackout.to < length);
+  }
+});
+
+test("In an earthquake, obstacles really move, and only then", () => {
+  const level = CONFIG.levels.find((l) => l.quake);
+  const { from, to, bob } = level.quake;
+  const moving = buildLevel(level, 3).obstacles.filter((o) => o.bob);
+  assert.ok(moving.length >= 6);
+  for (const o of moving) {
+    assert.equal(gapAt(o, from - 1, level), o.gap);
+    assert.equal(gapAt(o, to + 1, level), o.gap);
+    const seen = Array.from({ length: 200 }, (_, i) => gapAt(o, from + 2 + i / 100, level));
+    assert.ok(Math.max(...seen) - Math.min(...seen) > bob[0] * 1.9);
+  }
+});
+
+test("Levels get faster and lower, and San Francisco is the busiest", () => {
+  const busy = CONFIG.levels.map((level) => {
+    let n = 0;
+    for (let seed = 1; seed <= 40; seed++) n += buildLevel(level, seed * 7919).obstacles.length / 40;
+    return n;
+  });
+  assert.ok(busy.at(-1) > Math.max(...busy.slice(0, -1)) + 1, busy.map((n) => n.toFixed(1)).join(", "));
+  for (let i = 1; i < CONFIG.levels.length; i++) {
+    assert.ok(CONFIG.levels[i].speed > CONFIG.levels[i - 1].speed);
+    assert.ok(CONFIG.levels[i].gapHard < CONFIG.levels[i - 1].gapHard);
   }
 });

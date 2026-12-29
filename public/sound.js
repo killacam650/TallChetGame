@@ -92,6 +92,13 @@ export function instruments(ac, out) {
     for (let i = 0; i < 3; i++) tone("sine", [[0, f], [0.03, f * 1.35], [0.07, f * 0.95]], t + i * 0.1, 0.08, 0.1);
   };
 
+  const zap = (t, i) => { // electricity, then his opinion of it
+    tone("sawtooth", 110 + i * 25, t, 0.36, 0.45, { hold: 0.8, cut: ["highpass", 900, 2], vibrato: [47, 60] });
+    noise(t, 0.34, 0.3, "bandpass", 3600, 2);
+    whistleUp(t + 0.06, 0.3, 400 + i * 130, 1200 + i * 300);
+    voice(t + 0.1, [[300 + i * 60, 620 + i * 70, "a", 0.34]], 0.38);
+  };
+
   const effects = {
     coin: (t, { streak = 0 } = {}) => {
       const up = 2 ** (Math.min(streak, 7) / 12);
@@ -118,6 +125,15 @@ export function instruments(ac, out) {
       } else if (kind === "lights") {
         for (let i = 0; i < 6; i++) tone("sine", 1700 + ((i * 733) % 1900), t + i * 0.035, 0.3, 0.13);
         tone("sine", [[0, 330], [0.1, 140]], t, 0.16, 0.6);
+      } else if (kind === "bridge") {
+        for (const [f, l] of [[98, 0.5], [233, 0.35], [391, 0.25], [932, 0.12]]) tone("sine", [[0, f], [0.9, f * 0.97]], t, 1.1, l);
+        noise(t, 0.06, 0.6, "bandpass", 1200, 1.5);
+      } else if (kind === "crane") {
+        tone("sine", [[0, 240], [0.1, 95]], t, 0.2, 0.9);
+        for (let i = 0; i < 4; i++) tone("sine", [[0, 210 + i * 60], [0.1, 420 + i * 40]], t + 0.16 + i * 0.11, 0.12, 0.25); // slosh
+      } else if (kind === "blimp") {
+        tone("triangle", [[0, 130], [0.06, 300], [0.45, 170]], t, 0.5, 0.6, { vibrato: [15, 40] });
+        tone("sawtooth", [[0, 900], [0.12, 1500], [0.3, 1100]], t + 0.05, 0.3, 0.12, { cut: ["bandpass", 1700, 5] });
       } else {
         for (const [f, l] of [[523, 0.3], [1410, 0.2], [2260, 0.12]]) tone("sine", f, t, 0.6, l);
         tone("sine", [[0, 330], [0.1, 140]], t, 0.18, 0.7);
@@ -167,6 +183,18 @@ export function instruments(ac, out) {
     powerCut: (t) => { noise(t, 0.12, 0.6, "bandpass", 3000, 1, 700); tone("sawtooth", [[0, 420], [0.9, 38]], t + 0.05, 0.95, 0.3, { hold: 0.6, cut: ["lowpass", 1300, 2] }); for (const f of [230, 290, 350]) voice(t + 0.7, [[f, f * 1.25, "u", 0.5]], 0.13); },
     powerUp: (t) => { tone("sawtooth", [[0, 60], [0.45, 720]], t, 0.5, 0.24, { hold: 0.7, cut: ["lowpass", 1800, 2] }); for (const f of [260, 330, 392]) voice(t + 0.35, [[f, f * 1.4, "e", 0.45]], 0.15); },
     aww: (t) => { tone("sine", [[0, 300], [0.08, 150]], t, 0.12, 0.5); for (const f of [330, 415, 494]) voice(t + 0.1, [[f * 0.9, f * 1.1, "a", 0.3], [f * 1.1, f * 0.8, "o", 0.55]], 0.16); },
+    // San Francisco
+    skate: (t) => { for (let i = 0; i < 22; i++) noise(t + i * 0.1, 0.05, 0.35 - i * 0.01, "bandpass", 520 - i * 12, 3); tone("sine", [[0, 620], [2.3, 210]], t, 2.35, 0.05, { hold: 0.8 }); },
+    roomy: (t) => voice(t, [[190, 230, "o", 0.2], [240, 200, "u", 0.24], [200, 160, "i", 0.24]], 0.36),
+    chime: (t) => { tone("sine", hz(88), t, 0.3, 0.2); tone("sine", hz(81), t + 0.16, 0.5, 0.2); },
+    plug: (t) => { noise(t, 0.04, 0.7, "bandpass", 1500, 2); tone("sawtooth", [[0, 60], [0.35, 120]], t + 0.05, 0.4, 0.2, { hold: 0.8, cut: ["lowpass", 500, 2] }); },
+    bzzt: (t) => zap(t, 0),
+    zap: (t) => zap(t, 1),
+    kazap: (t) => { zap(t, 2); spring(t + 0.1, 0.4); },
+    crunch: (t) => { for (let i = 0; i < 6; i++) noise(t + i * 0.035, 0.05, 0.9 - i * 0.1, "bandpass", 1700 - i * 210, 1.4); tone("sine", [[0, 170], [0.2, 45]], t, 0.35, 0.9); tone("sine", [[0, 1300], [0.9, 420]], t + 0.35, 0.95, 0.07, { hold: 0.7, vibrato: [7, 40] }); },
+    quake: (t) => { noise(t, 2.6, 1.1, "lowpass", 150, 1, 70, 0.2, 0.7); for (let i = 0; i < 18; i++) tone("sine", 1500 + ((i * 617) % 1500), t + 0.15 + i * 0.12, 0.09, 0.05); voice(t + 0.25, [[260, 420, "o", 0.16], [330, 480, "o", 0.16], [420, 240, "o", 0.4]], 0.34); },
+    phew: (t) => { noise(t, 0.6, 0.22, "bandpass", 1700, 1.5, 600, 0.05, 0.4); tone("triangle", hz(77), t + 0.4, 0.2, 0.2); tone("triangle", hz(84), t + 0.52, 0.35, 0.2); },
+    ticket: (t) => { for (let i = 0; i < 4; i++) noise(t + i * 0.05, 0.03, 0.4, "highpass", 3000); voice(t + 0.22, [[250, 270, "o", 0.18], [265, 120, "a", 0.7]], 0.42); },
     ping: (t) => tone("sine", [[0, 2600], [0.5, 3300]], t, 0.55, 0.14),
     tweet: (t) => tweet(t),
     sigh: (t) => voice(t, [[210, 170, "o", 0.24], [180, 160, "i", 0.18], [170, 105, "e", 0.45]], 0.4),
@@ -184,6 +212,7 @@ export function instruments(ac, out) {
     },
     whistle: (t, n, d) => tone("sine", [[0, hz(n) * 0.96], [0.06, hz(n)]], t, d, 0.15, { attack: 0.03, hold: 0.75, vibrato: [6, hz(n) * 0.012, 0.1] }),
     accordion: (t, n, d) => { for (const cents of [-9, 9]) for (const [up, l] of [[0, 0.075], [12, 0.03]]) tone("sawtooth", hz(n + up + cents / 100), t, d, l, { attack: 0.03, hold: 0.8, cut: ["lowpass", 2600, 1] }); },
+    surf: (t, n, d) => { for (let at = 0; at < d - 0.03; at += 0.085) tone("sawtooth", hz(n), t + at, 0.1, 0.17, { cut: ["lowpass", 2100, 5] }); },
     clap: (t) => { for (const dt of [0, 0.012, 0.026]) noise(t + dt, 0.07, 0.24, "bandpass", 1500, 1.2); },
     block: (t, f = 1100) => tone("sine", [[0, f], [0.03, f * 0.8]], t, 0.05, 0.22),
     hat: (t, l = 0.09) => noise(t, 0.04, l, "highpass", 7000),
@@ -227,6 +256,7 @@ export const SONGS = {
   ...Object.fromEntries(CONFIG.levels.map((l, i) => [l.id, { bpm: stepsPerMinute(l.speed), key: i * 2, lead: i % 2 ? ["whistle", "kazoo"] : ["kazoo", "whistle"], extra: i ? "bell" : "" }])),
 };
 Object.assign(SONGS.wedding, { lead: ["accordion", "whistle"], extra: "clap" }); // the wedding band
+Object.assign(SONGS.sf, { lead: ["surf", "whistle"] }); // surf guitar and a cable car bell
 
 /** Plays one bar and returns how long it lasts. */
 export function playBar(band, song, bar, t) {

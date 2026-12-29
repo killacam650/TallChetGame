@@ -1,6 +1,7 @@
 // Level 3's look: a marquee reception with ordinary-sized guests underfoot.
 // Drawn in units with the floor at y = 0 and up negative.
-import { INK, box, ink, sign } from "./paint.js";
+import { chatter, makeCrowd, person, pick } from "./crowd.js";
+import { box, ink } from "./paint.js";
 
 const C = {
   night: "#2b2452", wall: "#8a4f86", wallDark: "#7a4377", blush: "#f6b3c6", blushDark: "#e996af",
@@ -8,36 +9,6 @@ const C = {
   floorA: "#f3d9c4", floorB: "#b9788f", edge: "#7b4a5f", grass: "#3f7f5b", grassDark: "#34704f",
   teal: "#1f9c96", tealDark: "#177c78", steel: "#dfe8f7",
 };
-const SKIN = ["#f3c3a5", "#a9714b", "#e0a47c", "#7d4f35", "#f7d3ba"];
-const HAIR = ["#4a2f22", "#e0a13c", "#1f1b24", "#b5482f", "#8f8f9d"];
-const OUTFIT = ["#5bb0ff", "#ff7f8e", "#5fc48a", "#ffb03b", "#a98be0", "#ff9d4d"];
-const pick = (list, n) => list[((n % list.length) + list.length) % list.length];
-
-// ---- Guests, in real inches ------------------------------------------------
-function person(c, n, l, t, { outfit = pick(OUTFIT, n), dress = n % 2 === 0, arms = n % 3, veil = false, hair = pick(HAIR, n * 3) } = {}) {
-  const hop = Math.abs(Math.sin(t * 5.4 + n * 1.9)) * 4, y = -hop;
-  const skin = pick(SKIN, n * 2);
-  const limb = (x1, y1, x2, y2) => {
-    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2);
-    c.strokeStyle = INK; c.lineWidth = 5 + l * 1.7; c.stroke();
-    c.strokeStyle = skin; c.lineWidth = 5; c.stroke();
-  };
-  const wave = Math.sin(t * 10.8 + n) * 4;
-  if (veil) { c.beginPath(); c.moveTo(-6, y - 70); c.lineTo(-19, y - 14); c.lineTo(6, y - 20); c.closePath(); c.fillStyle = "#ffffffcc"; c.fill(); ink(c, l * 0.7); }
-  if (arms) { limb(-7, y - 45, -17, y - 62 + wave); limb(7, y - 45, 17, y - 62 - wave); }
-  else { limb(-7, y - 45, -15, y - 30); limb(7, y - 45, 15, y - 33 + wave); }
-  if (dress) {
-    c.beginPath(); c.moveTo(-7, y - 50); c.lineTo(7, y - 50); c.lineTo(veil ? 19 : 13, y - 5); c.lineTo(veil ? -19 : -13, y - 5); c.closePath();
-    c.fillStyle = outfit; c.fill(); ink(c, l);
-  } else {
-    box(c, -7, y - 26, 14, 24, "#3b3a55", l, 2);
-    box(c, -9, y - 51, 18, 27, outfit, l, 4);
-    c.fillStyle = C.white; c.fillRect(-2.4, y - 50, 4.8, 13);
-  }
-  c.beginPath(); c.arc(0, y - 60, 9, 0, 7); c.fillStyle = skin; c.fill(); ink(c, l);
-  c.beginPath(); c.arc(0, y - 62, 9.2, Math.PI * 1.02, Math.PI * 1.98); c.closePath(); c.fillStyle = hair; c.fill(); ink(c, l);
-  c.fillStyle = INK; c.beginPath(); c.arc(-3, y - 59, 1.4, 0, 7); c.arc(3, y - 59, 1.4, 0, 7); c.arc(0, y - 55, 1.9, 0, 7); c.fill();
-}
 const guest = (c, n, l, t) => { c.translate(21, 0); person(c, n, l, t); };
 
 // [width, drawing]. The whole line repeats for ever.
@@ -76,45 +47,9 @@ const PARTY = [
     for (const x of [22, 58]) { c.beginPath(); c.arc(x, -20, 10 + Math.sin(t * 21.6) * 1.2, 0, 7); c.fillStyle = "#ff9fc0"; c.fill(); ink(c, l); }
   }],
 ];
-const LINE = PARTY.reduce((sum, [w]) => sum + w, 0);
 const CHAT = ["So when's yours?", "Is that Chet?", "Same shirt again?", "Down in front!", "I love this song!", "Fifth one this year!", "Who's his plus one?", "Mind the cake!"];
 
-// The whole line of guests is painted once per dance step and then reused,
-// because redrawing everyone 60 times a second is too much for a phone.
-const STEPS = 8, LOOP = Math.PI / 5.4, TALL = 98, UNDER = 4;
-function paintStep(step, perInch, line) {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(LINE * perInch);
-  canvas.height = Math.ceil((TALL + UNDER) * perInch);
-  const c = canvas.getContext("2d");
-  let x = 0;
-  PARTY.forEach(([w, paint], i) => {
-    c.setTransform(perInch, 0, 0, perInch, x * perInch, TALL * perInch);
-    c.lineCap = c.lineJoin = "round";
-    paint(c, i + 1, line, (step / STEPS) * LOOP);
-    x += w;
-  });
-  return canvas;
-}
-function crowd(scene, perInch, line) {
-  const fresh = () => ({ perInch, line, steps: [] });
-  if (!scene.crowd) {
-    scene.crowd = fresh();
-    while (scene.crowd.steps.length < STEPS) scene.crowd.steps.push(paintStep(scene.crowd.steps.length, perInch, line));
-  }
-  // As he grows they shrink, so repaint now and then, one step per frame.
-  const off = scene.crowd.perInch / perInch;
-  if (!scene.nextCrowd && (off > 1.08 || off < 0.93)) scene.nextCrowd = fresh();
-  const next = scene.nextCrowd;
-  if (next) {
-    next.steps.push(paintStep(next.steps.length, next.perInch, next.line));
-    if (next.steps.length === STEPS) {
-      scene.crowd = next;
-      scene.nextCrowd = null;
-    }
-  }
-  return scene.crowd.steps;
-}
+const party = makeCrowd(PARTY, { steps: 8, loop: Math.PI / 5.4, tall: 98 });
 
 export function create(height) {
   return { chat: [], next: height * 0.5, said: 0 };
@@ -123,7 +58,6 @@ export function create(height) {
 export function draw(ctx, view, scene, { inches, height, time, ceiling }) {
   const { left, right, topEdge, bottom } = view;
   const W = right - left, s = 100 / height;
-  const at = (x) => (x - inches) * s;
   const slid = (inches * s) % 1e6;
   const repeat = (period, offset, fn) => {
     for (let i = Math.floor((left + offset) / period) - 1; i * period - offset < right; i++) fn(i * period - offset, i);
@@ -171,27 +105,8 @@ export function draw(ctx, view, scene, { inches, height, time, ceiling }) {
   });
 
   // The party.
-  const steps = crowd(scene, s * ctx.getTransform().a, Math.min(0.5 / s, 3.4));
-  const guests = steps[Math.floor((time / LOOP) * STEPS) % STEPS];
-  for (let lap = Math.floor((left / s + inches) / LINE); at(lap * LINE) < right; lap++)
-    ctx.drawImage(guests, at(lap * LINE), -TALL * s, LINE * s, (TALL + UNDER) * s);
-  // What they're saying about him. Kept low, away from anything he must dodge.
-  while (at(scene.next) < right + 10) {
-    scene.chat.push({ x: scene.next, text: CHAT[scene.said++ % CHAT.length] });
-    scene.next += height * 1.35;
-  }
-  scene.chat = scene.chat.filter((c) => at(c.x) > left - 90);
-  for (const c of scene.chat) {
-    const x = at(c.x), y = -74 * s - 13, w = c.text.length * 3.5 + 8;
-    ctx.beginPath();
-    ctx.moveTo(x + 6, y + 5); ctx.lineTo(x + 7, y + 11); ctx.lineTo(x + 12, y + 5);
-    ctx.fillStyle = "#fff";
-    ctx.fill();
-    ink(ctx, 0.9);
-    box(ctx, x, y - 6, w, 12, "#fff", 0.9, 5);
-    ctx.fillRect(x + 6.6, y + 4.6, 4.8, 1.6);
-    sign(ctx, c.text, x + w / 2, y + 0.4, 6.2, INK);
-  }
+  party(ctx, scene, view, { inches, s, time, line: Math.min(0.5 / s, 3.4) });
+  chatter(ctx, scene, view, CHAT, { inches, height });
 
   // Dance floor, then lawn.
   ctx.fillStyle = C.grass;
@@ -249,6 +164,9 @@ export function drawInDark(ctx, { left, right }, { inches, height, time }) {
     ctx.beginPath(); ctx.arc(x, y - up, 1.1, 0, 7); ctx.fillStyle = "#f4faff"; ctx.fill();
   }
 }
+
+/** What happens part-way through. */
+export const twist = { start: "THE DJ BLEW A FUSE!", end: "AND WE'RE BACK!", sounds: ["powerCut", "powerUp"] };
 
 /** Afterwards he catches the bouquet, without meaning to. */
 export const finale = { length: 2.3, catchAt: 0.75, sound: "aww", shout: "HE CAUGHT IT!" };

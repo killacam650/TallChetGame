@@ -1,6 +1,6 @@
 // Builds a level from its config, and proves it can be beaten before use.
 import { CONFIG } from "./config.js";
-import { STEP, bodyScale, createRun, headTop, step } from "./sim.js";
+import { STEP, bodyScale, createRun, headTop, lowestGap, step } from "./sim.js";
 
 const { chet, duck, bonk, coin } = CONFIG;
 const mix = (a, b, t) => a + (b - a) * t;
@@ -32,7 +32,14 @@ export function layOut(level, seed) {
     const width = mix(a, b, rnd());
     // x is where its near edge meets the front of his head at `time`.
     const x = time * level.speed + chet.headFront;
-    obstacles.push({ kind, x, width, gap });
+    const o = { kind, x, width, gap };
+    const { quake } = level;
+    if (quake && time > quake.from - 0.5 && time < quake.to) {
+      const size = mix(...quake.bob, rnd());
+      o.bob = { size, start: rnd() };
+      o.gap = Math.max(gap, level.gapHard + size);
+    }
+    obstacles.push(o);
     return time + (width + chet.headFront + chet.headBack) / level.speed;
   };
   for (;;) {
@@ -74,7 +81,7 @@ export function autoplay(run, early) {
     if (o.done) continue;
     const untilIn = (o.x - run.dist - chet.headFront) / run.level.speed;
     if (untilIn > 1.5) break;
-    const need = Math.min(1, duckNeeded(o.gap - 1.5, run.lumps));
+    const need = Math.min(1, duckNeeded(o.lowest - 1.5, run.lumps));
     const untilOut = (o.x + o.width - run.dist + chet.headBack) / run.level.speed;
     if (untilIn > 0) {
       if (untilIn <= Math.max(0, need - d) * duck.downTime + early) return { duck: true };
@@ -96,9 +103,10 @@ export function tryLevel(level, plan, { lumps = 0, early = 0.05 } = {}) {
 // With no lumps and with the most he can have while still alive, both for a
 // sharp player and for one who ducks 0.15 seconds sooner than needed.
 export function isBeatable(level, plan) {
-  if (plan.obstacles.some((o) => headTop(1, bonk.lives - 1) >= o.gap)) return false;
-  for (let lumps = 0; lumps < bonk.lives; lumps++)
-    for (const early of [0.03, 0.15]) if (!tryLevel(level, plan, { lumps, early }).ok) return false;
+  if (plan.obstacles.some((o) => headTop(1, bonk.lives - 1) >= lowestGap(o, level))) return false;
+  // Hardest first, so a bad layout is thrown out quickly.
+  for (let lumps = bonk.lives - 1; lumps >= 0; lumps--)
+    for (const early of [0.15, 0.03]) if (!tryLevel(level, plan, { lumps, early }).ok) return false;
   return true;
 }
 

@@ -96,5 +96,23 @@ export const CONFIG = {
       // are this many units away, at least a second before they reach him.
       blackout: { from: 17, to: 30, reveal: 88 },
     },
+    {
+      id: "sf",
+      name: "San Francisco",
+      length: 45,
+      speed: 66,
+      ceiling: 126,
+      firstObstacle: 2.6,
+      clearFinish: 2.2,
+      gapEasy: 78.5,
+      gapHard: 58.8,
+      restEasy: 0.98,
+      restHard: 0.98,
+      pairChance: 0.3,
+      coinChance: 0.6,
+      kinds: { bridge: [17, 20], crane: [8, 10], copter: [11, 14], blimp: [14, 17] },
+      // An earthquake: whatever arrives in this time bobs up and down.
+      quake: { from: 19, to: 32, period: 0.9, bob: [4, 8] },
+    },
   ],
 };

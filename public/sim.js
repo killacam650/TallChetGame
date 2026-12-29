@@ -5,6 +5,29 @@ export const STEP = 1 / 120;
 const { chet, duck, back, bonk, bonus, coin } = CONFIG;
 const approach = (x, to, by) => (x < to ? Math.min(to, x + by) : Math.max(to, x - by));
 
+// A smooth up-and-down wave, -1 to 1. Plain arithmetic, so every browser and
+// the server get exactly the same answer.
+function wave(turns) {
+  const x = 2 * (turns - Math.floor(turns)) - 1;
+  return 4 * x * (1 - Math.abs(x));
+}
+
+/** How high an obstacle's lowest edge is at a given moment. */
+export function gapAt(o, t, { quake }) {
+  if (!o.bob || !quake) return o.gap;
+  const strength = Math.max(0, Math.min(1, (t - quake.from) * 2, (quake.to - t) * 2));
+  return o.gap + o.bob.size * strength * wave(t / quake.period + o.bob.start);
+}
+
+/** The lowest it gets while it is over his head. */
+export function lowestGap(o, level) {
+  if (!o.bob) return o.gap;
+  const start = (o.x - chet.headFront) / level.speed, end = (o.x + o.width + chet.headBack) / level.speed;
+  let low = Infinity;
+  for (let t = start; t < end + 0.01; t += 0.01) low = Math.min(low, gapAt(o, t, level));
+  return low;
+}
+
 export function createRun({ level, plan, height = chet.startHeight, lives = bonk.lives, lumps = 0 }) {
   return {
     level, plan, lives, lumps,
@@ -12,7 +35,7 @@ export function createRun({ level, plan, height = chet.startHeight, lives = bonk
     duck: 0, meter: 0, lock: 0, pop: 0, invincible: 0,
     combo: 0, coins: 0, shaves: 0, status: "play",
     // Live state for each thing in the level, in the order it arrives.
-    obstacles: plan.obstacles.map((o) => ({ ...o, gapLeft: Infinity, hit: false, done: false })),
+    obstacles: plan.obstacles.map((o) => ({ ...o, lowest: lowestGap(o, level), gapLeft: Infinity, hit: false, done: false })),
     items: plan.items.map((i) => ({ ...i, done: false })),
     events: [],
   };
@@ -88,7 +111,7 @@ export function step(run, input) {
       }
       continue;
     }
-    const gap = o.gap - top;
+    const gap = gapAt(o, run.t, run.level) - top;
     if (gap >= 0) o.gapLeft = Math.min(o.gapLeft, gap);
     else if (!o.hit) {
       o.hit = true; // passing one while invincible never earns a close shave
