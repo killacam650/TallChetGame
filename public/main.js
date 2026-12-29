@@ -1,7 +1,7 @@
 // The browser side: input, camera, screens, and drawing what sim.js decides.
 import { CONFIG } from "./config.js";
 import { drawChet, formatExact, formatHeight, pose } from "./chet.js";
-import { STEP, afterSpurt, bodyScale, createRun, gapAt, step } from "./sim.js";
+import { STEP, afterSpurt, ahead, bodyScale, createRun, gapAt, step } from "./sim.js";
 import { buildLevel } from "./level.js";
 import { createSound } from "./sound.js";
 import { INTRO_CUES, INTRO_LENGTH, drawBar } from "./bar.js";
@@ -9,18 +9,21 @@ import { fetchScores, online, saveScore, savedName } from "./leaderboard.js";
 import * as busSpurt from "./spurt-bus.js";
 import * as weddingSpurt from "./spurt-wedding.js";
 import * as sfSpurt from "./spurt-sf.js";
+import * as moonSpurt from "./spurt-moon.js";
+import * as ending from "./ending.js";
 import { drawCoin, star, words as lettering } from "./paint.js";
 import * as house from "./house.js";
 import * as bus from "./bus.js";
 import * as wedding from "./wedding.js";
 import * as sf from "./sf.js";
+import * as moon from "./moon.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const OUCH = ["BONK!", "OW!", "DOINK!", "MY HEAD!", "WHO PUT THAT THERE?"];
-const LOOKS = { house, bus, wedding, sf };
-const SPURTS = { bus: busSpurt, wedding: weddingSpurt, sf: sfSpurt }; // the scene before each level
+const LOOKS = { house, bus, wedding, sf, moon };
+const SPURTS = { bus: busSpurt, wedding: weddingSpurt, sf: sfSpurt, moon: moonSpurt }; // the scene before each level
 const INK = "#33241f";
 
 // ---- Saved best -----------------------------------------------------------
@@ -75,7 +78,7 @@ const press = (id) => {
 addEventListener("pointerdown", (e) => {
   if (e.target.closest("button, #card") || e.button > 0) return;
   if (mode === "intro" && introTime > 0.6) startGame(); // tap to skip
-  if (mode === "spurt" && spurt.time > 0.6) nextLevel();
+  if (mode === "spurt" && spurt.time > 0.6) spurt.then();
   press(e.pointerId);
 });
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, (e) => held.delete(e.pointerId));
@@ -93,7 +96,7 @@ addEventListener("keydown", (e) => {
   e.preventDefault();
   if (e.repeat) return;
   if (mode === "intro") startGame();
-  else if (mode === "spurt") nextLevel();
+  else if (mode === "spurt") spurt.then();
   press("key");
 });
 addEventListener("keyup", (e) => {
@@ -154,7 +157,7 @@ function startIntro() {
   $("card").hidden = $("hud").hidden = true;
   $("skip").hidden = false;
 }
-$("skip").onclick = () => (mode === "spurt" ? nextLevel() : startGame());
+$("skip").onclick = () => (mode === "spurt" ? spurt.then() : startGame());
 
 /** A fresh run from the House, or from ?level=2 and so on for practice. */
 function startGame() {
@@ -168,9 +171,12 @@ function startGame() {
       arrived = afterSpurt(arrived * 2 ** (CONFIG.levels[levelIndex].length / CONFIG.chet.doubleEvery));
   startLevel();
 }
-function startSpurt() {
+const startSpurt = () => play({ scene: SPURTS[CONFIG.levels[levelIndex + 1].id], to: afterSpurt(run.height), then: nextLevel });
+const startEnding = () => play({ scene: ending, to: run.height, lumps: run.lumps, then: finish });
+/** A scene with no playing in it. */
+function play(scene) {
   mode = "spurt";
-  spurt = { scene: SPURTS[CONFIG.levels[levelIndex + 1].id], time: 0, from: run.height, to: afterSpurt(run.height) };
+  spurt = { time: 0, from: run.height, ...scene };
   held.clear();
   sound.music("");
   $("card").hidden = $("hud").hidden = $("hint").hidden = true;
@@ -190,7 +196,7 @@ function startLevel() {
   inputs = [];
   steps = 0;
   scene = LOOKS[level.id].create(arrived);
-  fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, streak: 0, lastCoin: -9, lost: 0, twist: false, caught: false, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
+  fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, streak: 0, lastCoin: -9, lost: 0, twists: {}, heckle: 5, warned: new Set(), caught: false, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
   held.clear();
   mode = "play";
   sound.music(level.id);
@@ -224,16 +230,17 @@ function finish() {
   const last = levelIndex === CONFIG.levels.length - 1;
   const { name } = run.level;
   mode = "done";
-  $("hint").hidden = true;
+  if (won && last) spurt.time = ending.length; // hold the last picture behind the card
+  $("hint").hidden = $("skip").hidden = true;
   card({
-    title: won ? `${name.replace("The ", "")} done!` : "Game over",
-    line: won ? "Chet is now" : "You made it to",
+    title: won && last ? "He fits! Nearly." : won ? `${name.replace("The ", "")} done!` : "Game over",
+    line: won && last ? "You beat Tall Chet. He ended up" : won ? "Chet is now" : "You made it to",
     result: formatExact(run.height),
     foot: `${foot}\n${count(run.coins, "coin")}, ${count(run.shaves, "close shave")}`.trim(),
     ...(won && !last ? { button: "Carry on", action: startSpurt }
       : won ? { button: "Play again", action: startGame }
       : { button: levelIndex ? `Retry ${name.replace("The ", "")}` : "Play again", action: levelIndex ? startLevel : startGame }),
-    second: levelIndex && !won ? ["Start over from the House", startGame] : won && !last ? null : ["Watch the opening", startIntro],
+    second: won && last ? ["Watch the ending again", startEnding] : levelIndex && !won ? ["Start over from the House", startGame] : won ? null : ["Watch the opening", startIntro],
     save: !practice && !(won && !last), board: !(won && !last),
   });
 }
@@ -387,7 +394,8 @@ function darkness() {
   const age = run.t - blackout.from, left = blackout.to - run.t;
   if (age < 0 || left < 0) return 0;
   const fade = Math.min(1, age / 0.7, left / 0.4);
-  return fade < 1 && !calm.matches && age < 0.7 ? fade * (Math.floor(age * 14) % 2 ? 0.35 : 1) : fade;
+  const flicker = !calm.matches && !run.level.meteors; // the Moon has enough flashing already
+  return fade < 1 && flicker && age < 0.7 ? fade * (Math.floor(age * 14) % 2 ? 0.35 : 1) : fade;
 }
 
 /** 0 still, 1 shaking. */
@@ -401,11 +409,18 @@ function drawPlay() {
   const quake = quaking();
   const shake = fx.shake * CONFIG.bonk.shake + (calm.matches ? 0 : quake * 0.6);
   toUnits(Math.sin(clock * 71) * shake, Math.cos(clock * 57) * shake);
+  const { meteors } = run.level;
+  // How overwhelming it should look. Gentle if motion is turned down.
+  const wild = !meteors ? 0 : calm.matches ? 0.1 : run.t > meteors.storm ? 1 : 0.35 + (0.5 * run.t) / run.level.length;
+  if (meteors && !calm.matches) {
+    ctx.rotate(Math.sin(clock * 0.9) * 0.014 * wild);
+    ctx.scale(1.03, 1.03);
+  }
   const { ceiling } = run.level;
   // Draw a little past the screen so the shake never shows an edge.
   const wide = { left: view.left - 4, right: view.right + 4, topEdge: view.topEdge - 4, bottom: view.bottom + 4 };
   const look = LOOKS[run.level.id];
-  look.draw(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock, ceiling, quake });
+  look.draw(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock, ceiling, quake, wild });
 
   const dark = darkness();
   if (dark > 0) {
@@ -415,15 +430,16 @@ function drawPlay() {
     ctx.fillStyle = glow;
     ctx.fillRect(wide.left, wide.topEdge, wide.right - wide.left, wide.bottom - wide.topEdge);
     ctx.globalAlpha = dark;
-    look.drawInDark(ctx, wide, { inches: fx.inches, height: run.height, time: clock });
+    look.drawInDark(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock });
     ctx.globalAlpha = 1;
   }
   // In the dark, things fade in as they come close.
   const shown = (x) => (dark > 0 ? 1 - dark * Math.min(1, Math.max(0, (x - run.level.blackout.reveal) / 14)) : 1);
 
-  const visible = run.obstacles.filter((o) => o.x - run.dist < view.right + 5 && o.x + o.width + 26 - run.dist > view.left);
+  const place = (o) => ahead(o, run.dist);
+  const visible = run.obstacles.filter((o) => place(o) < view.right + 5 && place(o) + o.width + 40 > view.left);
   const now = (o) => (o.bob ? { ...o, gap: gapAt(o, run.t, run.level) } : o); // where the quake has it
-  for (const o of visible) look.drawObstacleBack(ctx, now(o), o.x - run.dist);
+  for (const o of visible) look.drawObstacleBack(ctx, now(o), place(o));
   for (const i of run.items) {
     const x = i.x - run.dist;
     ctx.globalAlpha = shown(x);
@@ -456,11 +472,15 @@ function drawPlay() {
     }
   ctx.restore();
 
+  for (const o of fx.warned) {
+    const seconds = (o.x - run.dist - CONFIG.chet.headFront) / run.level.speed;
+    if (seconds > 0 && run.status === "play") look.drawWarning(ctx, view, { ...o, warn: meteors.warn }, seconds, place(o) < view.right - 4, clock);
+  }
   // Obstacles pass in front, so it's clear what is about to hit him.
   for (const o of visible) {
     const age = fx.swings.get(o);
-    ctx.globalAlpha = shown(o.x - run.dist);
-    look.drawObstacle(ctx, now(o), o.x - run.dist, ceiling, age === undefined ? 0 : Math.sin(age * 13) * 0.4 * Math.exp(-age * 2.6), clock);
+    ctx.globalAlpha = o.rush ? 1 : shown(place(o));
+    look.drawObstacle(ctx, now(o), place(o), ceiling, age === undefined ? 0 : Math.sin(age * 13) * 0.4 * Math.exp(-age * 2.6), clock);
   }
   ctx.globalAlpha = 1;
   look.drawOver?.(ctx, wide, { inches: fx.inches, height: run.height, time: clock, ceiling });
@@ -503,14 +523,28 @@ function advance(dt) {
     run.meter = Math.max(0, run.meter - dt * CONFIG.back.drain);
     fx.inches += (run.level.speed * dt * run.height) / 100;
   }
-  const { blackout, quake } = run.level, look = LOOKS[run.level.id], when = blackout ?? quake;
-  if (when && run.status === "play") {
-    const on = run.t >= when.from && run.t < when.to;
-    if (on !== fx.twist) {
-      fx.twist = on;
-      sound.play(look.twist.sounds[on ? 0 : 1]);
-      if (blackout) sound.muffle(on);
-      pop(on ? look.twist.start : look.twist.end, 10, -116, on ? "#8fdcff" : "#ffd23f", 9.5);
+  const { level } = run, look = LOOKS[level.id];
+  if (run.status === "play") {
+    for (const [kind, { start, end, sounds }] of Object.entries(look.twists ?? {})) {
+      const { from, storm = from, to = Infinity } = level[kind];
+      const on = run.t >= storm && run.t < to;
+      if (on === !!fx.twists[kind]) continue;
+      fx.twists[kind] = on;
+      if (kind === "blackout") sound.muffle(on);
+      if (kind === "meteors") sound.wild(on);
+      if (on || end) {
+        sound.play(sounds[on ? 0 : 1]);
+        pop(on ? start : end, 10, -116, on ? "#8fdcff" : "#ffd23f", 9.5);
+      }
+    }
+    for (const o of run.obstacles)
+      if (o.rush && !fx.warned.has(o) && (o.x - run.dist - CONFIG.chet.headFront) / level.speed < level.meteors.warn) {
+        fx.warned.add(o);
+        sound.play("incoming");
+      }
+    if (look.heckles && (fx.heckle -= dt) < 0) {
+      fx.heckle = 3 + Math.random() * 3;
+      sound.play("heckle");
     }
   }
   if (run.status === "clear" && look.finale && !fx.caught && fx.ending > look.finale.catchAt) {
@@ -533,7 +567,7 @@ function advance(dt) {
   if (fx.lost > 0 && (fx.lost -= dt) <= 0) sound.play("lose");
   if (run.status !== "play") {
     fx.ending += dt;
-    if (mode === "play" && fx.ending > (run.status === "over" ? 1.5 : look.finale?.length ?? 0.6)) finish();
+    if (mode === "play" && fx.ending > (run.status === "over" ? 1.5 : look.finale?.length ?? 0.6)) run.status === "clear" && levelIndex === CONFIG.levels.length - 1 ? startEnding() : finish();
   }
 }
 function frame(now) {
@@ -554,8 +588,11 @@ function frame(now) {
     spurt.time += dt;
     toUnits();
     spurt.scene.draw(ctx, view, spurt, clock, calm.matches);
-    iris(Math.min(1, spurt.time / 0.5, Math.max(0, (spurt.scene.length - spurt.time) / 0.7)));
-    if (spurt.time >= spurt.scene.length) nextLevel();
+    iris(Math.min(1, spurt.time / 0.5, spurt.scene === ending ? 1 : Math.max(0, (spurt.scene.length - spurt.time) / 0.7)));
+    if (spurt.time >= spurt.scene.length) spurt.then();
+  } else if (mode === "done" && run.status === "clear" && spurt?.scene === ending) {
+    toUnits();
+    ending.draw(ctx, view, spurt, clock, calm.matches);
   } else {
     if (mode !== "paused") advance(dt);
     drawPlay();

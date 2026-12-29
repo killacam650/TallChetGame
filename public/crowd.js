@@ -83,6 +83,19 @@ export function makeCrowd(things, { steps, loop, tall, under = 4 }) {
   };
 }
 
+/** One speech bubble, tail at the bottom left. */
+export function speech(ctx, x, y, text) {
+  const w = text.length * 3.5 + 8;
+  ctx.beginPath();
+  ctx.moveTo(x + 6, y + 5); ctx.lineTo(x + 7, y + 11); ctx.lineTo(x + 12, y + 5);
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ink(ctx, 0.9);
+  box(ctx, x, y - 6, w, 12, "#fff", 0.9, 5);
+  ctx.fillRect(x + 6.6, y + 4.6, 4.8, 1.6);
+  sign(ctx, text, x + w / 2, y + 0.4, 6.2, INK);
+}
+
 /** What they're saying about him. Kept low, away from anything he must dodge. */
 export function chatter(ctx, scene, { left, right }, lines, { inches, height }) {
   const s = 100 / height;
@@ -93,14 +106,6 @@ export function chatter(ctx, scene, { left, right }, lines, { inches, height }) 
   }
   scene.chat = scene.chat.filter((c) => at(c.x) > left - 90);
   for (const c of scene.chat) {
-    const x = at(c.x), y = -74 * s - 13, w = c.text.length * 3.5 + 8;
-    ctx.beginPath();
-    ctx.moveTo(x + 6, y + 5); ctx.lineTo(x + 7, y + 11); ctx.lineTo(x + 12, y + 5);
-    ctx.fillStyle = "#fff";
-    ctx.fill();
-    ink(ctx, 0.9);
-    box(ctx, x, y - 6, w, 12, "#fff", 0.9, 5);
-    ctx.fillRect(x + 6.6, y + 4.6, 4.8, 1.6);
-    sign(ctx, c.text, x + w / 2, y + 0.4, 6.2, INK);
+    speech(ctx, at(c.x), -74 * s - 13, c.text);
   }
 }

@@ -88,7 +88,7 @@ const street = makeCrowd([
 
 const CHAT = ["$4,000 for a studio!", "He's in the bike lane!", "Should've worn layers.", "We're pre-revenue.", "He's blocking my wifi.", "Can he see Oakland?", "Is he a startup?", "Watch the sourdough!"];
 const SHRUGS = ["Meh. That's nothing.", "Did you feel that?", "Barely a 3.", "Rent's still due."];
-export const twist = { start: "EARTHQUAKE!", end: "JUST A LITTLE ONE!", sounds: ["quake", "phew"] };
+export const twists = { quake: { start: "EARTHQUAKE!", end: "JUST A LITTLE ONE!", sounds: ["quake", "phew"] } };
 
 export function create(height) {
   return { chat: [], next: height * 0.5, said: 0 };
@@ -195,7 +195,7 @@ export function drawOver(ctx, { left, right }, { inches, height, time, ceiling }
   }
 }
 
-function ticket(ctx) {
+export function ticket(ctx) {
   box(ctx, -7, -8.5, 14, 17, C.white, 1, 1);
   ctx.fillStyle = C.orange; ctx.fillRect(-6.5, -8, 13, 4.6);
   sign(ctx, "$97", 0, 0.8, 5.6, INK);

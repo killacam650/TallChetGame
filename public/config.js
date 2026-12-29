@@ -114,5 +114,26 @@ export const CONFIG = {
       // An earthquake: whatever arrives in this time bobs up and down.
       quake: { from: 19, to: 32, period: 0.9, bob: [4, 8] },
     },
+    {
+      // The final exam: every twist so far, one after another, then a new one.
+      id: "moon",
+      name: "The Moon",
+      length: 45,
+      speed: 72,
+      ceiling: 126,
+      firstObstacle: 2.4,
+      clearFinish: 1.8,
+      gapEasy: 75,
+      gapHard: 58.1,
+      restEasy: 0.93,
+      restHard: 0.93,
+      pairChance: 0.3,
+      coinChance: 0.6,
+      kinds: { satellite: [14, 17], station: [16, 19], astronaut: [8, 10], saucer: [12, 15], car: [12, 14], meteor: [10, 12] },
+      blackout: { from: 8, to: 17, reveal: 96 },
+      quake: { from: 18, to: 29.5, period: 0.8, bob: [4, 8] },
+      // Meteors arrive `rush` times faster than he walks, with a warning first.
+      meteors: { from: 4, storm: 30.5, chance: 0.45, stormChance: 0.85, rush: 2.3, rest: 0.94, warn: 1.3 },
+    },
   ],
 };

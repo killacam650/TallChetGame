@@ -60,7 +60,8 @@ export function formatExact(inches) {
  */
 export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, stride = 1, beer = false, swig = 0, bonk = 0, lumps = 0, lumpSize = 1, strain = 0, mood = "", grow = {} } = {}) {
   const d = clamp(duck, 0, 1);
-  const k = (height / CONFIG.chet.startHeight) ** (CONFIG.chet.headGrowth - 1);
+  // His head doesn't keep up with the rest of him, but stays big enough to see.
+  const k = Math.max(0.42, (height / CONFIG.chet.startHeight) ** (CONFIG.chet.headGrowth - 1));
   const head = 14 * k,
     neck = 2.6 * k * (grow.neck ?? 1),
     ankle = 3.4 * k;

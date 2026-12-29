@@ -155,7 +155,7 @@ function bouquet(ctx, w, turn) {
 }
 
 /** Guests holding up their phones, drawn over the dark. */
-export function drawInDark(ctx, { left, right }, { inches, height, time }) {
+export function drawInDark(ctx, { left, right }, scene, { inches, height, time }) {
   const s = 100 / height, y = -78 * s - 3;
   const gap = Math.max(1, Math.round(9 / (42 * s))) * 42; // keep them countable as he grows
   for (let i = Math.floor((left / s + inches) / gap); (i * gap - inches) * s < right; i++) {
@@ -166,7 +166,7 @@ export function drawInDark(ctx, { left, right }, { inches, height, time }) {
 }
 
 /** What happens part-way through. */
-export const twist = { start: "THE DJ BLEW A FUSE!", end: "AND WE'RE BACK!", sounds: ["powerCut", "powerUp"] };
+export const twists = { blackout: { start: "THE DJ BLEW A FUSE!", end: "AND WE'RE BACK!", sounds: ["powerCut", "powerUp"] } };
 
 /** Afterwards he catches the bouquet, without meaning to. */
 export const finale = { length: 2.3, catchAt: 0.75, sound: "aww", shout: "HE CAUGHT IT!" };

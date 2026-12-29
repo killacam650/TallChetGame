@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CONFIG } from "../public/config.js";
-import { STEP, bodyScale, createRun, gapAt, headTop, step } from "../public/sim.js";
+import { STEP, ahead, bodyScale, createRun, gapAt, headTop, step } from "../public/sim.js";
 import { buildLevel, isBeatable, tryLevel } from "../public/level.js";
+import { lossRate } from "./sloppy.js";
 import { pose } from "../public/chet.js";
 
 const run = (level, plan, hold, seconds, options = {}) => {
@@ -104,7 +105,7 @@ test("In an earthquake, obstacles really move, and only then", () => {
   }
 });
 
-test("Levels get faster and lower, and San Francisco is the busiest", () => {
+test("Levels get faster and lower, and the Moon is the busiest", () => {
   const busy = CONFIG.levels.map((level) => {
     let n = 0;
     for (let seed = 1; seed <= 40; seed++) n += buildLevel(level, seed * 7919).obstacles.length / 40;
@@ -114,5 +115,21 @@ test("Levels get faster and lower, and San Francisco is the busiest", () => {
   for (let i = 1; i < CONFIG.levels.length; i++) {
     assert.ok(CONFIG.levels[i].speed > CONFIG.levels[i - 1].speed);
     assert.ok(CONFIG.levels[i].gapHard < CONFIG.levels[i - 1].gapHard);
+  }
+});
+
+test("An imperfect player loses on the Moon more than anywhere else", () => {
+  const [sf, moon] = CONFIG.levels.slice(-2).map((level) => lossRate(level, 160));
+  assert.ok(moon > sf + 0.05, `San Francisco ${sf}, the Moon ${moon}`);
+});
+
+test("Meteors close in faster than he walks, and arrive on time", () => {
+  const level = CONFIG.levels.at(-1);
+  const meteors = buildLevel(level, 9).obstacles.filter((o) => o.kind === "meteor");
+  assert.ok(meteors.length >= 8);
+  for (const o of meteors) {
+    const at = (seconds) => ahead(o, o.x - CONFIG.chet.headFront - seconds * level.speed);
+    assert.ok(Math.abs(at(0) - CONFIG.chet.headFront) < 1e-9);
+    assert.ok(Math.abs(at(0.5) - at(0) - (level.speed * level.meteors.rush) / 2) < 1e-6);
   }
 });

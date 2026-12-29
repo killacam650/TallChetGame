@@ -1,6 +1,6 @@
 // Builds a level from its config, and proves it can be beaten before use.
 import { CONFIG } from "./config.js";
-import { STEP, bodyScale, createRun, headTop, lowestGap, step } from "./sim.js";
+import { STEP, bodyScale, createRun, headTop, lowestGap, passing, step } from "./sim.js";
 
 const { chet, duck, bonk, coin } = CONFIG;
 const mix = (a, b, t) => a + (b - a) * t;
@@ -23,24 +23,28 @@ export function layOut(level, seed) {
   const rnd = random(seed);
   const obstacles = [],
     items = [];
-  const kinds = Object.keys(level.kinds);
+  const { meteors } = level;
+  const kinds = Object.keys(level.kinds).filter((k) => k !== "meteor");
   let arrive = level.firstObstacle;
   let lastEnd = 0;
   const add = (time, gap, only) => {
-    const kind = only ?? kinds[Math.floor(rnd() * kinds.length)];
+    const storm = meteors && time > meteors.storm;
+    const falls = meteors && time > meteors.from && rnd() < (storm ? meteors.stormChance : meteors.chance);
+    const kind = falls ? "meteor" : only ?? kinds[Math.floor(rnd() * kinds.length)];
     const [a, b] = level.kinds[kind];
     const width = mix(a, b, rnd());
     // x is where its near edge meets the front of his head at `time`.
     const x = time * level.speed + chet.headFront;
     const o = { kind, x, width, gap };
+    if (falls) o.rush = meteors.rush;
     const { quake } = level;
-    if (quake && time > quake.from - 0.5 && time < quake.to) {
+    if (quake && !falls && time > quake.from - 0.5 && time < quake.to) {
       const size = mix(...quake.bob, rnd());
       o.bob = { size, start: rnd() };
       o.gap = Math.max(gap, level.gapHard + size);
     }
     obstacles.push(o);
-    return time + (width + chet.headFront + chet.headBack) / level.speed;
+    return time + passing(o, level.speed);
   };
   for (;;) {
     const p = Math.min(1, (arrive - level.firstObstacle) / (level.length * 0.75));
@@ -66,7 +70,7 @@ export function layOut(level, seed) {
       for (let i = 0; i < count; i++) lastEnd = add(arrive + i * beat, gap, group.kind);
     } else lastEnd = add(arrive, gap);
     if (pair) lastEnd = add(lastEnd + mix(0.25, 0.5, rnd()), Math.min(level.gapEasy, gap + mix(0, 10, rnd())));
-    arrive = lastEnd + mix(level.restEasy, level.restHard, p) * mix(0.85, 1.2, rnd()) + lead * 0.5;
+    arrive = lastEnd + mix(level.restEasy, level.restHard, p) * mix(0.85, 1.2, rnd()) * (obstacles.at(-1).rush ? meteors.rest : 1) + lead * 0.5;
   }
   return { seed, obstacles, items };
 }
@@ -82,7 +86,7 @@ export function autoplay(run, early) {
     const untilIn = (o.x - run.dist - chet.headFront) / run.level.speed;
     if (untilIn > 1.5) break;
     const need = Math.min(1, duckNeeded(o.lowest - 1.5, run.lumps));
-    const untilOut = (o.x + o.width - run.dist + chet.headBack) / run.level.speed;
+    const untilOut = untilIn + passing(o, run.level.speed);
     if (untilIn > 0) {
       if (untilIn <= Math.max(0, need - d) * duck.downTime + early) return { duck: true };
     } else if (d - (untilOut + STEP * 2) / duck.upTime < need) return { duck: true };

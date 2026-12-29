@@ -2,17 +2,17 @@
 
 A mobile-first browser game about a man who is far too tall for the world. Plain HTML, CSS and JavaScript with Canvas.
 
-**Status: stage 2. The bar opening, the House, the School Bus, the Wedding and San Francisco are playable, with a growth spurt before each new level. Later levels and the win screen are not built yet.**
+**Status: all five levels, the growth spurts between them and the ending are playable.**
 
 Run `npm ci` once, then `npm run dev`, and open the address it prints. Run the checks with `npm test`.
 
 - `public/`: everything on the website. There is no build step.
 - `config.js`: every tuning value (speed, gaps, back meter, growth, bonuses).
 - `sim.js`: the rules, with no drawing. `level.js`: builds a random level and proves it is beatable before it is used.
-- `chet.js`: his rig. `bar.js`: the opening. `house.js`, `bus.js`, `wedding.js` and `sf.js`: how each level looks. `crowd.js`: the tiny people and streets at his feet. `spurt-bus.js`, `spurt-wedding.js` and `spurt-sf.js`: the growth spurt before each level, sharing `scene.js`. `paint.js`: shared drawing helpers. `main.js`: input, camera, screens.
+- `chet.js`: his rig. `bar.js`: the opening. `house.js`, `bus.js`, `wedding.js`, `sf.js` and `moon.js`: how each level looks. `crowd.js`: the tiny people and streets at his feet. `spurt-bus.js`, `spurt-wedding.js`, `spurt-sf.js` and `spurt-moon.js`: the growth spurt before each level, and `ending.js`: the end, all sharing `scene.js`. `paint.js`: shared drawing helpers. `main.js`: input, camera, screens.
 - `sound.js`: the theme tune, "Mind Your Head", and every effect, all generated in code. The tempo follows his footsteps in each level. Mute with the speaker button or M.
 - `replay.js`: re-runs a finished game from its button presses. `leaderboard.js`: the browser's side of the leaderboard.
-- `test/`: the rules, the rig, and an automated player that must clear 300 random layouts of every level with 0, 1 and 2 lumps.
+- `test/`: the rules, the rig, and an automated player that must clear 300 random layouts of every level with 0, 1 and 2 lumps. `sloppy.js` is a clumsier player, used to check the Moon really is the hardest.
 
 New pickups go in `ITEMS` in `sim.js`. New moves such as leaning add a field to the `input` passed to `step()`.
 

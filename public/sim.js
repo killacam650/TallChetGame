@@ -19,10 +19,16 @@ export function gapAt(o, t, { quake }) {
   return o.gap + o.bob.size * strength * wave(t / quake.period + o.bob.start);
 }
 
+/** How far ahead of him its near edge is. Meteors close in faster than he walks. */
+export const ahead = (o, dist) => (o.rush ? chet.headFront + (o.x - chet.headFront - dist) * o.rush : o.x - dist);
+
+/** Seconds from first reaching his head to being clear of it. */
+export const passing = (o, speed) => (o.width + chet.headFront + chet.headBack) / (speed * (o.rush ?? 1));
+
 /** The lowest it gets while it is over his head. */
 export function lowestGap(o, level) {
   if (!o.bob) return o.gap;
-  const start = (o.x - chet.headFront) / level.speed, end = (o.x + o.width + chet.headBack) / level.speed;
+  const start = (o.x - chet.headFront) / level.speed, end = start + passing(o, level.speed);
   let low = Infinity;
   for (let t = start; t < end + 0.01; t += 0.01) low = Math.min(low, gapAt(o, t, level));
   return low;
@@ -100,7 +106,7 @@ export function step(run, input) {
 
   for (const o of run.obstacles) {
     if (o.done || o.x > front) continue;
-    if (o.x + o.width < rear) {
+    if (ahead(o, run.dist) + o.width < -chet.headBack) {
       o.done = true;
       if (!o.hit && o.gapLeft < bonus.shaveGap) {
         run.combo = Math.min(bonus.maxCombo, run.combo + 1);
