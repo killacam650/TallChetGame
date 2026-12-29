@@ -21,6 +21,11 @@ export function words(ctx, view, text, x, y, size, color) {
   ctx.font = `800 ${size}px ${FONT}`;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
+  const fits = (view.right - view.left - 8) / ctx.measureText(text).width;
+  if (fits < 1) {
+    size *= fits;
+    ctx.font = `800 ${size}px ${FONT}`;
+  }
   const room = view.right - 3 - ctx.measureText(text).width;
   x = Math.max(view.left + 3, Math.min(x, room));
   ctx.lineJoin = "round";

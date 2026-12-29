@@ -15,6 +15,11 @@ const POPS = [
   { at: 3.95, part: "back", word: "SPROING!", y: -92, color: "#ff6b52" },
   { at: 4.75, part: "arms", word: "POP!", y: -84, color: "#8fdcff" },
 ];
+export const SPURT_CUES = [
+  [0.4, "tweet"], [1.45, "rumble"], [1.75, "uhOh"],
+  ...POPS.map((p) => [p.at, p.word.toLowerCase().replace("!", "")]),
+  [POPS[2].at + 0.32, "ping"], [5.5, "sigh"], [6.1, "tweet"], [6.5, "busHorn"], [6.95, "brakes"],
+];
 // Shoots out too far, then wobbles back to size.
 const boing = (t) => (t <= 0 ? 0 : 1 - Math.exp(-t * 7) * Math.cos(t * 19));
 const NEST_AT = POPS[2].at + 0.07;

@@ -1,0 +1,335 @@
+// Every sound is made here from scratch: no audio files.
+// instruments() makes the noises, MUSIC holds the tune, and createSound()
+// connects both to the page.
+import { CONFIG } from "./config.js";
+
+const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+const VOWELS = { a: [760, 1250], o: [480, 880], u: [330, 760], e: [540, 1850], i: [300, 2250] };
+
+export function instruments(ac, out) {
+  const hiss = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+  const data = hiss.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+  // hold: how much of the sound stays at full level before it fades.
+  const shape = (t, d, level, attack = 0.005, hold = 0) => {
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(level, t + Math.min(attack, d * 0.5));
+    if (hold) g.gain.setValueAtTime(level, t + Math.max(d * hold, Math.min(attack, d * 0.5) + 0.001));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    return g;
+  };
+  const filter = (type, f, q = 1) => {
+    const n = ac.createBiquadFilter();
+    n.type = type;
+    n.frequency.value = f;
+    n.Q.value = q;
+    return n;
+  };
+  const chain = (...nodes) => nodes.reduce((a, b) => (a.connect(b), b));
+
+  /** pitch: one frequency, or [[seconds, frequency], ...] to slide between. */
+  function tone(type, pitch, t, d, level, { attack, hold, cut, vibrato, to = out } = {}) {
+    const o = ac.createOscillator();
+    o.type = type;
+    if (Array.isArray(pitch)) {
+      o.frequency.setValueAtTime(pitch[0][1], t);
+      for (const [at, f] of pitch.slice(1)) o.frequency.exponentialRampToValueAtTime(f, t + at);
+    } else o.frequency.setValueAtTime(pitch, t);
+    if (vibrato) {
+      const [rate, depth, delay = 0] = vibrato;
+      const wob = ac.createOscillator(), amount = ac.createGain();
+      wob.frequency.value = rate;
+      amount.gain.setValueAtTime(0, t);
+      amount.gain.linearRampToValueAtTime(depth, t + delay + 0.03);
+      chain(wob, amount, o.frequency);
+      wob.start(t);
+      wob.stop(t + d);
+    }
+    const g = shape(t, d, level, attack, hold);
+    if (cut) chain(o, filter(...cut), g, to);
+    else chain(o, g, to);
+    o.start(t);
+    o.stop(t + d + 0.02);
+  }
+  function noise(t, d, level, type, f, q = 1, f2 = f, attack, hold) {
+    const n = ac.createBufferSource();
+    n.buffer = hiss;
+    n.loop = true;
+    const band = filter(type, f, q);
+    band.frequency.setValueAtTime(f, t);
+    band.frequency.exponentialRampToValueAtTime(f2, t + d);
+    chain(n, band, shape(t, d, level, attack, hold), out);
+    n.start(t, Math.random() * 0.5);
+    n.stop(t + d + 0.02);
+  }
+  /** A cartoon voice. parts: [start pitch, end pitch, vowel, seconds]. */
+  function voice(t, parts, level = 0.5) {
+    for (const [f1, f2, vowel, d] of parts) {
+      const o = ac.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(f1, t);
+      o.frequency.exponentialRampToValueAtTime(f2, t + d);
+      const g = shape(t, d, level, 0.025, 0.6);
+      for (const [i, f] of VOWELS[vowel].entries()) {
+        const mouth = filter("bandpass", f, 6), loud = ac.createGain();
+        loud.gain.value = i ? 1.2 : 2.4;
+        chain(o, mouth, loud, g);
+      }
+      g.connect(out);
+      o.start(t);
+      o.stop(t + d + 0.02);
+      t += d * 0.92;
+    }
+  }
+  const crack = (t) => {
+    for (const [dt, l] of [[0, 0.8], [0.035, 0.5], [0.06, 0.7]]) noise(t + dt, 0.03, l, "bandpass", 2400, 2);
+  };
+  const whistleUp = (t, d = 0.3, from = 420, to = 1500) => tone("sine", [[0, from], [d, to]], t, d + 0.05, 0.16, { hold: 0.8, vibrato: [9, 18] });
+  const spring = (t, level = 0.4, base = 150) => tone("triangle", [[0, base], [0.08, base * 2.6], [0.6, base * 1.3]], t, 0.75, level, { vibrato: [17, 70] });
+  const tweet = (t, f = 2700) => {
+    for (let i = 0; i < 3; i++) tone("sine", [[0, f], [0.03, f * 1.35], [0.07, f * 0.95]], t + i * 0.1, 0.08, 0.1);
+  };
+
+  const effects = {
+    coin: (t, { streak = 0 } = {}) => {
+      const up = 2 ** (Math.min(streak, 7) / 12);
+      tone("square", 988 * up, t, 0.07, 0.1);
+      tone("square", 1319 * up, t + 0.06, 0.2, 0.1);
+    },
+    shave: (t, { combo = 1 } = {}) => {
+      noise(t, 0.2, 0.35, "bandpass", 900, 2, 4200, 0.05);
+      for (let i = 0; i <= combo; i++) tone("triangle", hz(77 + [0, 4, 7, 12, 16, 19][i]), t + 0.07 + i * 0.06, 0.18, 0.2);
+    },
+    bonk: (t, { kind = "door" } = {}) => {
+      if (kind === "door") {
+        tone("sine", [[0, 330], [0.12, 120]], t, 0.22, 0.9);
+        noise(t, 0.05, 0.6, "bandpass", 800, 1.5);
+      } else if (kind === "roof") {
+        tone("sine", [[0, 210], [0.2, 80]], t, 0.35, 0.9);
+        tone("square", [[0, 260], [0.3, 236]], t, 0.4, 0.12, { cut: ["bandpass", 700, 3] });
+      } else {
+        for (const [f, l] of [[523, 0.3], [1410, 0.2], [2260, 0.12]]) tone("sine", f, t, 0.6, l);
+        tone("sine", [[0, 330], [0.1, 140]], t, 0.18, 0.7);
+      }
+      voice(t + 0.07, [[330, 480, "a", 0.13], [470, 190, "u", 0.28]], 0.42);
+      tweet(t + 0.6);
+      tweet(t + 0.95, 2350);
+    },
+    backOut: (t) => {
+      crack(t);
+      spring(t + 0.03, 0.3, 190);
+      voice(t + 0.08, [[260, 560, "a", 0.22], [560, 230, "a", 0.35]], 0.42);
+    },
+    creak: (t, { strain = 0 } = {}) => tone("sawtooth", [[0, 95 + strain * 60], [0.07, 150 + strain * 130]], t, 0.09, 0.5, { hold: 0.6, cut: ["bandpass", 900, 3] }),
+    lose: (t) => { // sad trombone
+      [[58, 0.34], [57, 0.34], [56, 0.34], [55, 1.1]].forEach(([n, d], i) => {
+        const at = t + i * 0.36, f = hz(n);
+        tone("sawtooth", [[0, f * 0.94], [0.06, f], [d, i === 3 ? f * 0.86 : f * 0.98]], at, d, 0.26, { attack: 0.04, hold: 0.75, cut: ["lowpass", 1150, 3], vibrato: i === 3 ? [5.5, 9, 0.2] : undefined });
+      });
+    },
+    win: (t) => {
+      [[65, 0, 0.13], [69, 0.13, 0.13], [72, 0.26, 0.13], [77, 0.39, 0.26], [74, 0.65, 0.13], [77, 0.78, 0.7]].forEach(([n, at, d]) => {
+        for (const [shift, l] of [[0, 0.16], [-5, 0.09], [-12, 0.12]]) tone("sawtooth", hz(n + shift), t + at, d + 0.06, l * 0.8, { attack: 0.02, hold: 0.7, cut: ["lowpass", 2400, 1] });
+      });
+      whistleUp(t + 0.85, 0.35, 500, 2000);
+    },
+    // Opening
+    doorCreak: (t) => tone("sawtooth", [[0, 190], [0.25, 330], [0.6, 210]], t, 0.65, 0.4, { hold: 0.7, cut: ["bandpass", 1300, 4], vibrato: [23, 22] }),
+    glug: (t) => { for (let i = 0; i < 3; i++) tone("sine", [[0, 190 + i * 45], [0.11, 390 + i * 70]], t + i * 0.23, 0.14, 0.5); },
+    burp: (t) => tone("sawtooth", [[0, 92], [0.16, 120], [0.5, 62]], t, 0.52, 0.34, { attack: 0.03, hold: 0.65, cut: ["lowpass", 620, 5], vibrato: [31, 24] }),
+    homeTime: (t) => voice(t, [[170, 150, "o", 0.2], [190, 130, "a", 0.3]], 0.42),
+    clink: (t) => { for (const f of [2093, 3170, 4430]) tone("sine", f, t, 0.35, 0.12); },
+    // Growth spurt
+    rumble: (t) => { for (let i = 0; i < 12; i++) noise(t + i * 0.07, 0.06, 1.6, "bandpass", 420 + (i % 2) * 190, 5); },
+    uhOh: (t) => voice(t, [[230, 220, "u", 0.17], [165, 140, "o", 0.32]], 0.5),
+    crick: (t) => { crack(t); whistleUp(t + 0.02, 0.28, 380, 1150); voice(t + 0.12, [[290, 520, "a", 0.3]], 0.36); },
+    crack: (t) => { crack(t); whistleUp(t + 0.02, 0.28, 520, 1550); voice(t + 0.12, [[340, 640, "a", 0.3]], 0.36); },
+    sproing: (t) => { crack(t); spring(t, 0.5); tone("sine", [[0, 330], [0.12, 120]], t + 0.08, 0.22, 0.8); voice(t + 0.12, [[420, 760, "a", 0.2], [740, 240, "o", 0.36]], 0.38); },
+    pop: (t) => { tone("sine", [[0, 260], [0.05, 1300]], t, 0.09, 0.7); tone("sine", [[0, 320], [0.05, 1500]], t + 0.09, 0.09, 0.6); voice(t + 0.12, [[420, 300, "e", 0.25]], 0.3); },
+    ping: (t) => tone("sine", [[0, 2600], [0.5, 3300]], t, 0.55, 0.14),
+    tweet: (t) => tweet(t),
+    sigh: (t) => voice(t, [[210, 170, "o", 0.24], [180, 160, "i", 0.18], [170, 105, "e", 0.45]], 0.4),
+    busHorn: (t) => { for (const at of [0, 0.24]) for (const f of [349, 440]) tone("sawtooth", f, t + at, at ? 0.42 : 0.16, 0.13, { attack: 0.02, hold: 0.85, cut: ["lowpass", 1700, 1] }); },
+    brakes: (t) => { noise(t, 0.7, 0.09, "highpass", 3400, 1, 2200, 0.05, 0.5); tone("sine", [[0, 2300], [0.6, 1850]], t, 0.6, 0.04); },
+  };
+
+  // The band.
+  const band = {
+    tuba: (t, n, d) => { tone("triangle", [[0, hz(n) * 0.9], [0.05, hz(n)]], t, d, 0.42, { attack: 0.02, hold: 0.35 }); tone("sawtooth", hz(n), t, d, 0.17, { attack: 0.02, hold: 0.35, cut: ["lowpass", 800, 2] }); },
+    pah: (t, notes) => notes.forEach((n) => tone("square", hz(n), t, 0.13, 0.05, { cut: ["lowpass", 1900, 1] })),
+    kazoo: (t, n, d) => {
+      const f = hz(n);
+      for (const [band, l] of [[1050, 0.24], [2500, 0.17]]) tone("sawtooth", [[0, f * 0.93], [0.05, f]], t, d, l, { attack: 0.02, hold: 0.75, cut: ["bandpass", band, 1.6], vibrato: [6.5, f * 0.014, 0.12] });
+    },
+    whistle: (t, n, d) => tone("sine", [[0, hz(n) * 0.96], [0.06, hz(n)]], t, d, 0.15, { attack: 0.03, hold: 0.75, vibrato: [6, hz(n) * 0.012, 0.1] }),
+    block: (t, f = 1100) => tone("sine", [[0, f], [0.03, f * 0.8]], t, 0.05, 0.22),
+    hat: (t, l = 0.09) => noise(t, 0.04, l, "highpass", 7000),
+    snare: (t) => noise(t, 0.1, 0.2, "bandpass", 1900, 0.8),
+    bell: (t) => { tone("square", 562, t, 0.12, 0.06); tone("square", 845, t, 0.1, 0.05); },
+  };
+  return { effects, band, tone };
+}
+
+// ---- The theme: "Mind Your Head" -------------------------------------------
+// One line per bar. Notes are [midi, beats], and 0 is a rest.
+const TUNE = [
+  ["F", [72, 1], [77, 0.5], [77, 0.5], [81, 1], [77, 1]],
+  ["F", [72, 0.5], [74, 0.5], [72, 0.5], [69, 0.5], [72, 2]],
+  ["C", [76, 1], [79, 0.5], [79, 0.5], [82, 1], [79, 1]],
+  ["F", [81, 0.5], [79, 0.5], [77, 0.5], [76, 0.5], [77, 1], [0, 1]],
+  ["F", [72, 1], [77, 0.5], [77, 0.5], [81, 1], [84, 1]],
+  ["D", [84, 0.5], [81, 0.5], [78, 0.5], [81, 0.5], [78, 2]],
+  ["GC", [79, 0.5], [81, 0.5], [83, 1], [82, 0.5], [79, 0.5], [76, 1]],
+  ["F", [77, 1], [72, 0.5], [74, 0.5], [77, 1], [0, 1]],
+  ["B", [74, 1.5], [74, 0.5], [77, 1], [82, 1]],
+  ["B", [81, 0.5], [79, 0.5], [77, 0.5], [79, 0.5], [74, 2]],
+  ["F", [72, 1.5], [72, 0.5], [77, 1], [81, 1]],
+  ["F", [79, 0.5], [77, 0.5], [76, 0.5], [77, 0.5], [72, 2]],
+  ["G", [71, 0.5], [74, 0.5], [79, 1], [71, 0.5], [74, 0.5], [79, 1]],
+  ["G", [81, 0.5], [83, 0.5], [81, 0.5], [77, 0.5], [79, 2]],
+  ["C", [72, 0.5], [76, 0.5], [79, 0.5], [82, 0.5], [84, 1], [82, 1]],
+  ["C", [79, 1], [0, 1], [72, 0.5], [74, 0.5], [76, 1]],
+];
+// Tuba notes, then the chord for the off-beats. "B" is B flat.
+const CHORDS = {
+  F: [41, 48, [65, 69, 72]], C: [36, 43, [64, 67, 70]], D: [38, 45, [66, 69, 72]],
+  G: [43, 38, [65, 67, 71]], B: [46, 41, [65, 70, 74]],
+};
+export const BARS = TUNE.length;
+
+// Beats per minute that land on his footsteps at a given walking speed.
+const stepsPerMinute = (speed) => (speed / (47.7 * 0.38 * CONFIG.chet.stride)) * 60;
+export const SONGS = {
+  bar: { bpm: 126, key: -5, lead: ["whistle", "whistle"], extra: "" },
+  ...Object.fromEntries(CONFIG.levels.map((l, i) => [l.id, { bpm: stepsPerMinute(l.speed), key: i * 2, lead: i % 2 ? ["whistle", "kazoo"] : ["kazoo", "whistle"], extra: i ? "bell" : "" }])),
+};
+
+/** Plays one bar and returns how long it lasts. */
+export function playBar(band, song, bar, t) {
+  const beat = 60 / song.bpm;
+  const swing = (b) => (b % 1 ? Math.floor(b) + 0.64 : b) * beat;
+  const [name, ...notes] = TUNE[bar % BARS];
+  for (const half of [0, 1]) {
+    const chord = CHORDS[name.length > 1 ? name[half] : name];
+    const low = chord[name.length > 1 ? 0 : half];
+    band.tuba(t + half * 2 * beat, low + song.key, beat * 0.85);
+    band.pah(t + (half * 2 + 1) * beat, chord[2].map((n) => n + song.key));
+    band.snare(t + (half * 2 + 1) * beat);
+  }
+  for (let i = 0; i < 8; i++) band.hat(t + swing(i / 2), i % 2 ? 0.05 : 0.09);
+  if (bar % 4 === 3) [2.5, 3, 3.5].forEach((b, i) => band.block(t + swing(b), 900 + i * 260));
+  if (song.extra) for (const b of [0, 1.5, 3]) band[song.extra](t + swing(b));
+  const lead = song.lead[bar % BARS < 8 ? 0 : 1];
+  let at = 0;
+  for (const [n, d] of notes) {
+    if (n) band[lead](t + swing(at), n + song.key, (swing(at + d) - swing(at)) * 0.92);
+    at += d;
+  }
+  return beat * 4;
+}
+
+// ---- The page's sound desk --------------------------------------------------
+export function createSound() {
+  const KEY = "tall-chet-muted";
+  let muted = false;
+  try { muted = localStorage.getItem(KEY) === "1"; } catch { /* storage is off */ }
+  let ac, master, tunes, muffle, kit, band, slide, slideGain;
+  let song = "", bar = 0, nextBar = 0, tuneOut, held = false, creakAt = 0, lastDuck = 0;
+
+  function open() {
+    const Context = window.AudioContext ?? window.webkitAudioContext;
+    if (!Context) return;
+    ac = new Context();
+    master = ac.createGain();
+    master.gain.value = muted ? 0 : 0.8;
+    const limit = ac.createDynamicsCompressor();
+    limit.threshold.value = -14;
+    limit.ratio.value = 6;
+    master.connect(limit).connect(ac.destination);
+    kit = instruments(ac, master);
+    muffle = ac.createBiquadFilter();
+    muffle.type = "lowpass";
+    muffle.frequency.value = 18000;
+    tunes = ac.createGain();
+    tunes.gain.value = 0.42;
+    muffle.connect(tunes).connect(master);
+    // A slide whistle that follows how far down he is.
+    slide = ac.createOscillator();
+    slide.type = "sine";
+    slide.frequency.value = 900;
+    slideGain = ac.createGain();
+    slideGain.gain.value = 0;
+    slide.connect(slideGain).connect(master);
+    slide.start();
+    setInterval(schedule, 60);
+  }
+  function schedule() {
+    if (!song || ac.state !== "running") return;
+    if (nextBar < ac.currentTime - 0.05) nextBar = ac.currentTime + 0.05; // after a stall
+    while (nextBar < ac.currentTime + 0.25) nextBar += playBar(band, SONGS[song], bar++, nextBar);
+  }
+  /** Browsers only allow sound after a tap or key press. */
+  function unlock() {
+    if (!ac) open();
+    if (ac && !held && ac.state !== "running") ac.resume().catch(() => {});
+  }
+  return {
+    unlock,
+    get muted() { return muted; },
+    get state() { return ac ? { state: ac.state, song, bar, level: master.gain.value } : null; },
+    toggle() {
+      muted = !muted;
+      try { localStorage.setItem(KEY, muted ? "1" : "0"); } catch { /* this visit only */ }
+      unlock();
+      master?.gain.setTargetAtTime(muted ? 0 : 0.8, ac.currentTime, 0.02);
+      return muted;
+    },
+    play(name, options) {
+      if (ac?.state === "running") kit.effects[name](ac.currentTime + 0.01, options);
+    },
+    /** Start a song from the top, or "" to stop. */
+    music(name, muffled = false) {
+      if (!ac) return;
+      song = name;
+      bar = 0;
+      nextBar = ac.currentTime + 0.08;
+      // Each song gets its own tap, so stopping it silences notes already queued.
+      tuneOut?.gain.setTargetAtTime(0, ac.currentTime, 0.03);
+      const old = tuneOut;
+      setTimeout(() => old?.disconnect(), 400);
+      if (!name) return;
+      tuneOut = ac.createGain();
+      tuneOut.connect(muffle);
+      band = instruments(ac, tuneOut).band;
+      muffle.frequency.cancelScheduledValues(ac.currentTime);
+      muffle.frequency.setValueAtTime(muffled ? 380 : 18000, ac.currentTime);
+    },
+    /** He steps out of the bar and the music clears. */
+    clear() {
+      if (!ac) return;
+      muffle.frequency.setValueAtTime(380, ac.currentTime);
+      muffle.frequency.exponentialRampToValueAtTime(9000, ac.currentTime + 1.2);
+    },
+    /** Call every frame while playing, with null when not. */
+    follow(run) {
+      if (!ac || ac.state !== "running") return;
+      const now = ac.currentTime, duck = run?.duck ?? 0;
+      const moving = run && Math.abs(duck - lastDuck) > 0.0005 && run.lock === 0;
+      lastDuck = duck;
+      slide.frequency.setTargetAtTime(980 * 0.36 ** duck, now, 0.012);
+      slideGain.gain.setTargetAtTime(moving ? 0.07 : 0, now, moving ? 0.015 : 0.03);
+      if (run && run.lock === 0 && duck > 0.2 && run.meter > 0.5 && now > creakAt) {
+        const strain = (run.meter - 0.5) * 2;
+        kit.effects.creak(now, { strain });
+        creakAt = now + 0.34 - strain * 0.22;
+      }
+    },
+    hold(on) {
+      held = on;
+      if (!ac) return;
+      (on ? ac.suspend() : ac.resume()).catch(() => {});
+    },
+  };
+}

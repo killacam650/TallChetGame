@@ -4,6 +4,8 @@ import { CONFIG } from "./config.js";
 import { drawBottle, drawChet, pose } from "./chet.js";
 
 export const INTRO_LENGTH = 7.7;
+// Sounds, by the second they happen.
+export const INTRO_CUES = [[0.05, "doorCreak"], [1.4, "stepOut"], [3.62, "glug"], [4.38, "burp"], [4.95, "homeTime"], [5.82, "clink"]];
 const INK = "#33241f";
 const DOOR = { x: -24, w: 64, h: 66 };
 const BIN = { x: 113, w: 20, h: 47 };

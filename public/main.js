@@ -3,9 +3,10 @@ import { CONFIG } from "./config.js";
 import { drawChet, formatExact, formatHeight, pose } from "./chet.js";
 import { STEP, afterSpurt, bodyScale, createRun, step } from "./sim.js";
 import { buildLevel } from "./level.js";
-import { INTRO_LENGTH, drawBar } from "./bar.js";
+import { createSound } from "./sound.js";
+import { INTRO_CUES, INTRO_LENGTH, drawBar } from "./bar.js";
 import { fetchScores, online, saveScore, savedName } from "./leaderboard.js";
-import { SPURT_LENGTH, drawSpurt } from "./spurt.js";
+import { SPURT_CUES, SPURT_LENGTH, drawSpurt } from "./spurt.js";
 import { drawCoin, star, words as lettering } from "./paint.js";
 import * as house from "./house.js";
 import * as bus from "./bus.js";
@@ -26,6 +27,21 @@ function saveBest(height) {
   best = height;
   try { localStorage.setItem(KEY, String(height)); } catch { /* keep it for this visit */ }
   return true;
+}
+
+// ---- Sound ----------------------------------------------------------------
+const sound = createSound();
+for (const type of ["pointerup", "touchend", "click", "keydown"]) addEventListener(type, () => document.hidden || sound.unlock(), true);
+function showMuted() {
+  document.body.classList.toggle("muted", sound.muted);
+  for (const b of document.querySelectorAll(".mute")) b.setAttribute("aria-label", sound.muted ? "Turn sound on" : "Mute sound");
+}
+const toggleSound = () => { sound.toggle(); showMuted(); };
+for (const b of document.querySelectorAll(".mute")) b.onclick = () => { toggleSound(); b.blur(); };
+showMuted();
+/** Plays whatever falls between two moments of a scene. */
+function cue(cues, before, now) {
+  for (const [at, name] of cues) if (at > before && at <= now) name === "stepOut" ? sound.clear() : sound.play(name);
 }
 
 // ---- Camera ---------------------------------------------------------------
@@ -65,6 +81,7 @@ addEventListener("keydown", (e) => {
     if (!e.repeat) mode === "paused" ? resume() : pause();
     return;
   }
+  if (e.code === "KeyM" && !e.repeat && e.target !== $("name")) return toggleSound();
   if (e.code !== "Space" && e.code !== "ArrowDown") return;
   // On a card, let the space bar press the focused button as usual.
   if (!$("card").hidden && mode !== "paused") return;
@@ -80,7 +97,10 @@ addEventListener("keyup", (e) => {
 });
 const away = () => { held.clear(); pause(); };
 addEventListener("blur", away);
-document.addEventListener("visibilitychange", () => document.hidden && away());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) away();
+  sound.hold(document.hidden || mode === "paused");
+});
 
 // ---- Screens --------------------------------------------------------------
 let mode = "title";
@@ -123,6 +143,8 @@ function showTitle() {
 function startIntro() {
   mode = "intro";
   introTime = 0;
+  sound.unlock();
+  sound.music("bar", true);
   held.clear();
   $("card").hidden = $("hud").hidden = true;
   $("skip").hidden = false;
@@ -145,6 +167,7 @@ function startSpurt() {
   mode = "spurt";
   spurt = { time: 0, from: run.height, to: afterSpurt(run.height) };
   held.clear();
+  sound.music("");
   $("card").hidden = $("hud").hidden = $("hint").hidden = true;
   $("skip").hidden = false;
   document.activeElement?.blur();
@@ -162,9 +185,10 @@ function startLevel() {
   inputs = [];
   steps = 0;
   scene = LOOKS[level.id].create(arrived);
-  fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
+  fx = { inches: 0, walk: 0.9, bonk: 0, shake: 0, freeze: 0, lump: 1, streak: 0, lastCoin: -9, lost: 0, iris: 0, up: 0, ending: 0, swings: new Map(), pops: [], bits: [], ducked: false, backTip: 0 };
   held.clear();
   mode = "play";
+  sound.music(level.id);
   $("card").hidden = $("skip").hidden = true;
   $("hud").hidden = false;
   shown = {};
@@ -173,12 +197,14 @@ function startLevel() {
 function pause() {
   if (mode !== "play") return;
   mode = "paused";
+  sound.hold(true);
   held.clear();
   card({ title: "Paused", line: "Tap anywhere to carry on.", button: "Carry on", action: resume });
 }
 function resume() {
   if (mode !== "paused") return;
   mode = "play";
+  sound.hold(false);
   $("card").hidden = true;
   $("hud").hidden = false;
   document.activeElement?.blur();
@@ -266,16 +292,29 @@ function pop(text, x, y, color, size = 8) {
 function handle(e) {
   const top = -100 * (1 - (1 - CONFIG.chet.duckRatio) * run.duck);
   if (e.type === "coin") {
+    fx.streak = clock - fx.lastCoin < 0.6 ? fx.streak + 1 : 0;
+    fx.lastCoin = clock;
+    sound.play("coin", { streak: fx.streak });
     fx.up = 0.18;
     burst(15, top + 2, "#ffd23f", 5, 24);
     pop(gained(e.gain), 12, top - 8, "#ffd23f", 8);
+  } else if (e.type === "clear") {
+    sound.music("");
+    sound.play("win");
   } else if (e.type === "shave") {
+    sound.play("shave", { combo: e.combo });
     fx.up = 0.25;
     pop(e.combo > 1 ? `Close shave x${e.combo}` : "Close shave!", 16, top - 19, "#fff", 8);
     pop(gained(e.gain), 16, top - 10, "#ffd23f", 7);
   } else if (e.type === "backOut") {
+    sound.play("backOut");
     pop("MY BACK!", 14, -112, "#ff8f7a", 11);
   } else if (e.type === "bonk") {
+    sound.play("bonk", { kind: e.obstacle.kind });
+    if (!e.lives) {
+      sound.music("");
+      fx.lost = 0.75; // the trombone waits for the yelp
+    }
     fx.bonk = 1;
     fx.lump = 0;
     fx.freeze = CONFIG.bonk.freeze;
@@ -429,6 +468,7 @@ function advance(dt) {
   for (const w of fx.pops) w.age += dt;
   fx.bits = fx.bits.filter((b) => b.life > 0);
   fx.pops = fx.pops.filter((w) => w.age < 1);
+  if (fx.lost > 0 && (fx.lost -= dt) <= 0) sound.play("lose");
   if (run.status !== "play") {
     fx.ending += dt;
     if (mode === "play" && fx.ending > (run.status === "over" ? 1.5 : 0.6)) finish();
@@ -439,12 +479,16 @@ function frame(now) {
   last = now;
   if (mode !== "paused") clock += dt;
   if (mode === "title" || mode === "intro") {
-    if (mode === "intro") introTime += dt;
+    if (mode === "intro") {
+      cue(INTRO_CUES, introTime, introTime + dt);
+      introTime += dt;
+    }
     toUnits();
     drawBar(ctx, view, introTime, clock);
     if (mode === "intro") iris(Math.max(0, (INTRO_LENGTH - introTime) / 0.7));
     if (introTime >= INTRO_LENGTH) startGame();
   } else if (mode === "spurt") {
+    cue(SPURT_CUES, spurt.time, spurt.time + dt);
     spurt.time += dt;
     toUnits();
     drawSpurt(ctx, view, spurt, clock, calm.matches);
@@ -455,10 +499,11 @@ function frame(now) {
     drawPlay();
     hud();
   }
+  sound.follow(mode === "play" && run.status === "play" ? run : null);
   requestAnimationFrame(frame);
 }
 
 // Lets the automated browser test look at the game without changing it.
-window.tallChet = { get run() { return run; }, get mode() { return mode; }, held };
+window.tallChet = { get run() { return run; }, get mode() { return mode; }, held, sound };
 showTitle();
 requestAnimationFrame(frame);
