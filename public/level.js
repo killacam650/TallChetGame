@@ -107,17 +107,34 @@ export function tryLevel(level, plan, { lumps = 0, early = 0.05 } = {}) {
 // With no lumps and with the most he can have while still alive, both for a
 // sharp player and for one who ducks 0.15 seconds sooner than needed.
 export function isBeatable(level, plan) {
+  const checks = check(level, plan);
+  for (;;) {
+    const { done, value } = checks.next();
+    if (done) return value;
+  }
+}
+// In small pieces, so the browser can spread the work over many frames.
+function* check(level, plan) {
   if (plan.obstacles.some((o) => headTop(1, bonk.lives - 1) >= lowestGap(o, level))) return false;
   // Hardest first, so a bad layout is thrown out quickly.
   for (let lumps = bonk.lives - 1; lumps >= 0; lumps--)
     for (const early of [0.15, 0.03]) if (!tryLevel(level, plan, { lumps, early }).ok) return false;
+      else yield;
   return true;
 }
 
 export function buildLevel(level, seed) {
+  const search = findLevel(level, seed);
+  for (;;) {
+    const { done, value } = search.next();
+    if (done) return value;
+  }
+}
+/** The same search, one small piece per next(). */
+export function* findLevel(level, seed) {
   for (let i = 0; i < 200; i++) {
     const plan = layOut(level, (seed + i * 7919) >>> 0);
-    if (isBeatable(level, plan)) return plan;
+    if (yield* check(level, plan)) return plan;
   }
   throw new Error(`No beatable layout for ${level.id}. Check its config.`);
 }

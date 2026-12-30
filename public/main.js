@@ -1,8 +1,8 @@
 // The browser side: input, camera, screens, and drawing what sim.js decides.
 import { CONFIG } from "./config.js";
-import { drawChet, formatExact, formatHeight, pose } from "./chet.js";
+import { drawChet, formatExact, formatHeight, pose, strideOver } from "./chet.js";
 import { STEP, afterSpurt, ahead, bodyScale, createRun, gapAt, step } from "./sim.js";
-import { buildLevel } from "./level.js";
+import { findLevel } from "./level.js";
 import { createSound } from "./sound.js";
 import { INTRO_CUES, INTRO_LENGTH, drawBar } from "./bar.js";
 import { fetchScores, online, saveScore, savedName } from "./leaderboard.js";
@@ -11,7 +11,7 @@ import * as weddingSpurt from "./spurt-wedding.js";
 import * as sfSpurt from "./spurt-sf.js";
 import * as moonSpurt from "./spurt-moon.js";
 import * as ending from "./ending.js";
-import { drawCoin, star, words as lettering } from "./paint.js";
+import { drawCoin, star, wash, words as lettering } from "./paint.js";
 import * as house from "./house.js";
 import * as bus from "./bus.js";
 import * as wedding from "./wedding.js";
@@ -54,8 +54,9 @@ function cue(cues, before, now) {
 
 // ---- Camera ---------------------------------------------------------------
 const view = {};
+let sharpness = 2; // pixels per point, turned down if the phone can't keep up
 function resize() {
-  const w = innerWidth, h = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  const w = innerWidth, h = innerHeight, dpr = Math.min(sharpness, devicePixelRatio || 1);
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   const unit = Math.min(w / 126, h / 190);
@@ -156,13 +157,19 @@ function startIntro() {
   held.clear();
   $("card").hidden = $("hud").hidden = true;
   $("skip").hidden = false;
+  if (!startsAt()) prepare(0);
 }
 $("skip").onclick = () => (mode === "spurt" ? spurt.then() : startGame());
 
+/** Which level a run begins on: 0, unless ?level= asks for practice. */
+function startsAt() {
+  const asked = Math.floor(Number(new URLSearchParams(location.search).get("level"))) - 1;
+  return asked > 0 && asked < CONFIG.levels.length ? asked : 0;
+}
 /** A fresh run from the House, or from ?level=2 and so on for practice. */
 function startGame() {
-  const asked = Math.floor(Number(new URLSearchParams(location.search).get("level"))) - 1;
-  practice = asked > 0 && asked < CONFIG.levels.length;
+  const asked = startsAt();
+  practice = asked > 0;
   levelIndex = 0;
   cleared = [];
   arrived = CONFIG.chet.startHeight;
@@ -171,7 +178,7 @@ function startGame() {
       arrived = afterSpurt(arrived * 2 ** (CONFIG.levels[levelIndex].length / CONFIG.chet.doubleEvery));
   startLevel();
 }
-const startSpurt = () => play({ scene: SPURTS[CONFIG.levels[levelIndex + 1].id], to: afterSpurt(run.height), then: nextLevel });
+const startSpurt = () => (prepare(levelIndex + 1), play({ scene: SPURTS[CONFIG.levels[levelIndex + 1].id], to: afterSpurt(run.height), then: nextLevel }));
 const startEnding = () => play({ scene: ending, to: run.height, lumps: run.lumps, then: finish });
 /** A scene with no playing in it. */
 function play(scene) {
@@ -189,10 +196,26 @@ function nextLevel() {
   levelIndex++;
   startLevel();
 }
+// The next layout is worked out a little per frame while a scene is playing,
+// so the level can start without a pause.
+let coming;
+function prepare(index) {
+  const seed = Math.floor(Math.random() * 2 ** 32);
+  coming = { index, seed, search: findLevel(CONFIG.levels[index], seed), plan: null };
+}
+function workOnIt() {
+  if (!coming || coming.plan) return;
+  const { done, value } = coming.search.next();
+  if (done) coming.plan = value;
+}
 /** Starts, or retries, the current level at the height he arrived with. */
 function startLevel() {
   const level = CONFIG.levels[levelIndex];
-  run = createRun({ level, plan: buildLevel(level, (seed = Math.floor(Math.random() * 2 ** 32))), height: arrived });
+  if (coming?.index !== levelIndex) prepare(levelIndex);
+  while (!coming.plan) workOnIt();
+  run = createRun({ level, plan: coming.plan, height: arrived });
+  seed = coming.seed;
+  coming = null;
   inputs = [];
   steps = 0;
   scene = LOOKS[level.id].create(arrived);
@@ -298,6 +321,15 @@ function burst(x, y, color, count, speed) {
     fx.bits.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed - 14, life: 0.55, color, spin: a });
   }
 }
+/** Coins in a row add up in one label instead of piling on top of each other. */
+function popCoin(gain, y) {
+  const last = fx.pops.find((p) => p.coin && p.age < 0.55);
+  if (last) Object.assign(last, { coin: last.coin + gain, text: gained(last.coin + gain), age: 0.1 });
+  else {
+    pop(gained(gain), 12, y, "#ffd23f", 8);
+    fx.pops.at(-1).coin = gain;
+  }
+}
 function pop(text, x, y, color, size = 8) {
   fx.pops.push({ text, x, y, color, size, age: 0 });
 }
@@ -309,7 +341,7 @@ function handle(e) {
     sound.play("coin", { streak: fx.streak });
     fx.up = 0.18;
     burst(15, top + 2, "#ffd23f", 5, 24);
-    pop(gained(e.gain), 12, top - 8, "#ffd23f", 8);
+    popCoin(e.gain, top - 8);
   } else if (e.type === "clear") {
     sound.music("");
     sound.play("win");
@@ -405,10 +437,27 @@ function quaking() {
   return Math.max(0, Math.min(1, (run.t - quake.from) * 2, (quake.to - run.t) * 2));
 }
 
+/**
+ * The rules move in fixed ticks that never quite match the screen's. This is
+ * where everything is at the exact moment of drawing, so nothing judders.
+ */
+function thisInstant() {
+  const lead = run.status === "play" && fx.freeze <= 0 ? spare : 0;
+  const moved = lead * run.level.speed;
+  return {
+    t: run.t + lead, dist: run.dist + moved, inches: fx.inches + (moved * run.height) / 100,
+    walk: fx.walk - strideOver(moved),
+    duck: Math.min(1, Math.max(0, run.duck + (run.duck - (fx.wasDuck ?? run.duck)) * (lead / STEP))),
+  };
+}
+
 function drawPlay() {
+  const at = thisInstant();
   const quake = quaking();
-  const shake = fx.shake * CONFIG.bonk.shake + (calm.matches ? 0 : quake * 0.6);
-  toUnits(Math.sin(clock * 71) * shake, Math.cos(clock * 57) * shake);
+  const shake = fx.shake * CONFIG.bonk.shake;
+  // A bonk rattles the picture. A quake rolls it, slowly enough to follow him.
+  const roll = calm.matches ? 0 : quake;
+  toUnits(Math.sin(clock * 71) * shake + Math.sin(clock * 7.3) * 0.9 * roll, Math.cos(clock * 57) * shake + Math.sin(clock * 11) * 0.8 * roll);
   const { meteors } = run.level;
   // How overwhelming it should look. Gentle if motion is turned down.
   const wild = !meteors ? 0 : calm.matches ? 0.1 : run.t > meteors.storm ? 1 : 0.35 + (0.5 * run.t) / run.level.length;
@@ -420,28 +469,30 @@ function drawPlay() {
   // Draw a little past the screen so the shake never shows an edge.
   const wide = { left: view.left - 4, right: view.right + 4, topEdge: view.topEdge - 4, bottom: view.bottom + 4 };
   const look = LOOKS[run.level.id];
-  look.draw(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock, ceiling, quake, wild });
+  look.draw(ctx, wide, scene, { inches: at.inches, height: run.height, time: clock, ceiling, quake, wild });
 
   const dark = darkness();
   if (dark > 0) {
-    const glow = ctx.createRadialGradient(0, -50, 24, 0, -50, 92);
-    glow.addColorStop(0, `rgba(20,14,44,${0.12 * dark})`);
-    glow.addColorStop(1, `rgba(20,14,44,${0.93 * dark})`);
-    ctx.fillStyle = glow;
-    ctx.fillRect(wide.left, wide.topEdge, wide.right - wide.left, wide.bottom - wide.topEdge);
     ctx.globalAlpha = dark;
-    look.drawInDark(ctx, wide, scene, { inches: fx.inches, height: run.height, time: clock });
+    wash(ctx, "dark", "", (c, { left, top, width, height }) => {
+      const glow = c.createRadialGradient(0, -50, 24, 0, -50, 92);
+      glow.addColorStop(0, "rgba(20,14,44,0.12)");
+      glow.addColorStop(1, "rgba(20,14,44,0.93)");
+      c.fillStyle = glow;
+      c.fillRect(left, top, width, height);
+    });
+    look.drawInDark(ctx, wide, scene, { inches: at.inches, height: run.height, time: clock });
     ctx.globalAlpha = 1;
   }
   // In the dark, things fade in as they come close.
   const shown = (x) => (dark > 0 ? 1 - dark * Math.min(1, Math.max(0, (x - run.level.blackout.reveal) / 14)) : 1);
 
-  const place = (o) => ahead(o, run.dist);
+  const place = (o) => ahead(o, at.dist);
   const visible = run.obstacles.filter((o) => place(o) < view.right + 5 && place(o) + o.width + 40 > view.left);
-  const now = (o) => (o.bob ? { ...o, gap: gapAt(o, run.t, run.level) } : o); // where the quake has it
+  const now = (o) => (o.bob ? { ...o, gap: gapAt(o, at.t, run.level) } : o); // where the quake has it
   for (const o of visible) look.drawObstacleBack(ctx, now(o), place(o));
   for (const i of run.items) {
-    const x = i.x - run.dist;
+    const x = i.x - at.dist;
     ctx.globalAlpha = shown(x);
     if (!i.taken && x > view.left - 6 && x < view.right + 6) drawCoin(ctx, x, i.y, CONFIG.coin.radius, clock);
   }
@@ -458,8 +509,8 @@ function drawPlay() {
   const size = bodyScale(run.lumps);
   ctx.scale(size, size);
   const p = pose({
-    duck: over ? Math.min(1, fx.ending * 1.1) : run.duck,
-    height: run.height, walk: fx.walk, stride: over ? 0.5 : CONFIG.chet.stride,
+    duck: over ? Math.min(1, fx.ending * 1.1) : at.duck,
+    height: run.height, walk: at.walk, stride: over ? 0.5 : CONFIG.chet.stride,
     bonk: over ? 0.5 + 0.2 * Math.sin(clock * 6) : fx.bonk,
     lumps: run.lumps, lumpSize: fx.lump,
     strain: run.lock > 0 ? 1 : Math.max(0, (run.meter - 0.5) * 2),
@@ -473,7 +524,7 @@ function drawPlay() {
   ctx.restore();
 
   for (const o of fx.warned) {
-    const seconds = (o.x - run.dist - CONFIG.chet.headFront) / run.level.speed;
+    const seconds = (o.x - at.dist - CONFIG.chet.headFront) / run.level.speed;
     if (seconds > 0 && run.status === "play") look.drawWarning(ctx, view, { ...o, warn: meteors.warn }, seconds, place(o) < view.right - 4, clock);
   }
   // Obstacles pass in front, so it's clear what is about to hit him.
@@ -483,7 +534,7 @@ function drawPlay() {
     look.drawObstacle(ctx, now(o), place(o), ceiling, age === undefined ? 0 : Math.sin(age * 13) * 0.4 * Math.exp(-age * 2.6), clock);
   }
   ctx.globalAlpha = 1;
-  look.drawOver?.(ctx, wide, { inches: fx.inches, height: run.height, time: clock, ceiling });
+  look.drawOver?.(ctx, wide, { inches: at.inches, height: run.height, time: clock, ceiling });
   if (run.status === "clear" && look.finale) {
     const { hand } = p.far.arm;
     look.drawFinale(ctx, view, { x: hand.x * size, y: hand.y * size }, fx.ending, clock);
@@ -510,6 +561,7 @@ function advance(dt) {
     spare -= STEP;
     if (run.status !== "play") continue;
     const duck = held.size > 0;
+    fx.wasDuck = run.duck;
     if (duck !== (inputs.length % 2 === 1)) inputs.push(steps);
     step(run, { duck });
     steps++;
@@ -552,7 +604,7 @@ function advance(dt) {
     sound.play(look.finale.sound);
     pop(look.finale.shout, 12, -108, "#ff9fc0", 11);
   }
-  fx.walk -= ((run.dist - before) * Math.PI) / (47.7 * 0.38 * CONFIG.chet.stride);
+  fx.walk -= strideOver(run.dist - before);
   fx.bonk = Math.max(0, fx.bonk - dt / 0.75);
   fx.shake = Math.max(0, fx.shake - dt / 0.3);
   fx.lump = Math.min(1, fx.lump + dt / 0.35);
@@ -570,7 +622,26 @@ function advance(dt) {
     if (mode === "play" && fx.ending > (run.status === "over" ? 1.5 : look.finale?.length ?? 0.6)) run.status === "clear" && levelIndex === CONFIG.levels.length - 1 ? startEnding() : finish();
   }
 }
+/** If the phone can't keep up, draw fewer pixels, as long as that helps. */
+const pace = { frames: 0, time: 0, before: 0, settled: false };
+function keepUp(ms) {
+  if (pace.settled || mode !== "play" || ms > 250) return;
+  pace.time += ms;
+  if (++pace.frames < 75) return;
+  const average = pace.time / pace.frames;
+  pace.frames = pace.time = 0;
+  if (pace.before && average > pace.before * 0.92) { // no better, so put it back
+    sharpness = pace.was;
+    pace.settled = true;
+  } else if (average > 20 && sharpness > 1) {
+    pace.before = average;
+    pace.was = sharpness;
+    sharpness = Math.max(1, sharpness - 0.5);
+  } else return void (pace.before = 0);
+  resize();
+}
 function frame(now) {
+  keepUp(now - last);
   const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
   last = now;
   if (mode !== "paused") clock += dt;
@@ -598,11 +669,12 @@ function frame(now) {
     drawPlay();
     hud();
   }
+  if (mode === "spurt" || mode === "intro") workOnIt();
   sound.follow(mode === "play" && run.status === "play" ? run : null);
   requestAnimationFrame(frame);
 }
 
 // Lets the automated browser test look at the game without changing it.
-window.tallChet = { get run() { return run; }, get mode() { return mode; }, held, sound };
+window.tallChet = { get run() { return run; }, get mode() { return mode; }, get drawn() { return run && thisInstant(); }, held, sound };
 showTitle();
 requestAnimationFrame(frame);

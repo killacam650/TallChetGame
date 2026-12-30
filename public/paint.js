@@ -70,3 +70,43 @@ export function drawCoin(ctx, x, y, r, time) {
   ctx.lineWidth = 0.9;
   ctx.stroke();
 }
+
+const washes = new Map();
+/**
+ * Covers the whole screen with a shaded wash that is slow to paint, so it is
+ * painted once and reused until the screen or the look of it changes.
+ * paint() draws in units, in the usual place.
+ */
+export function wash(ctx, name, look, paint) {
+  const { canvas } = ctx, { d: scale, e, f } = ctx.getTransform();
+  const w = canvas.width, h = canvas.height;
+  let old = washes.get(name);
+  // A few units of screen shake don't show in something this soft.
+  const same = old && old.look === look && old.canvas.width === w && old.canvas.height === h &&
+    Math.abs(old.scale / scale - 1) < 0.01 && Math.abs(old.e - e) < scale * 7 && Math.abs(old.f - f) < scale * 7;
+  if (!same) {
+    old ??= { canvas: document.createElement("canvas") };
+    Object.assign(old, { look, scale, e, f });
+    if (old.canvas.width !== w) old.canvas.width = w;
+    if (old.canvas.height !== h) old.canvas.height = h;
+    const c = old.canvas.getContext("2d");
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, w, h);
+    c.setTransform(scale, 0, 0, scale, e, f);
+    paint(c, { left: -e / scale, top: -f / scale, width: w / scale, height: h / scale });
+    washes.set(name, old);
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(old.canvas, 0, 0);
+  ctx.restore();
+}
+/** A top-to-bottom shaded sky. */
+export const sky = (ctx, name, from, to, top, low) =>
+  wash(ctx, name, top + low, (c, { left, top: y, width, height }) => {
+    const air = c.createLinearGradient(0, from, 0, to);
+    air.addColorStop(0, top);
+    air.addColorStop(1, low);
+    c.fillStyle = air;
+    c.fillRect(left, y, width, height);
+  });

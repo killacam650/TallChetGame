@@ -1,7 +1,7 @@
 // Before the Wedding: the group photo. Chet grows a bit more with every flash.
 // Drawn in units of his old height, floor at y = 0.
 import { CONFIG } from "./config.js";
-import { drawChet, pose } from "./chet.js";
+import { drawChet, pose, strideOver } from "./chet.js";
 import { INK, box, ink, sign, star, words } from "./paint.js";
 import { boing, bubble, clamp, ease, heightSign, jolt, mix } from "./scene.js";
 
@@ -98,7 +98,7 @@ export function draw(ctx, view, { time: t, from, to }, clock, calm) {
       back: 1 + 0.36 * snap, arms: 1 + 0.36 * snap,
       feet: 1 + 1.1 * feet,
     },
-    walk: t < 1.2 ? 0.9 - ((x + 64) * Math.PI) / (47.7 * 0.38 * CONFIG.chet.stride) : 0.9,
+    walk: t < 1.2 ? 0.9 - strideOver(x + 64) : 0.9,
     stride: t < 1.2 ? CONFIG.chet.stride : 0.6,
     bonk: t > DONG ? Math.max(0, 1 - (t - DONG) / 0.7) : 0,
     mood: popping ? "yell" : t > DONG + 0.6 && t < POPS[2].at ? "dazed" : t > 1.8 && t < POPS[3].at ? "worry" : t > POPS[3].at && t < 7.2 ? "grit" : "",

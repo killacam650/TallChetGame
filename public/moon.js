@@ -3,7 +3,7 @@
 // outline; the background never does.
 // Drawn in units with the ground at y = 0 and up negative.
 import { makeCrowd, pick, speech } from "./crowd.js";
-import { INK, box, ink, sign, star } from "./paint.js";
+import { INK, box, ink, sign, sky, star } from "./paint.js";
 
 const NEON = ["#ff5fa2", "#5ff0ff", "#ffe14d", "#8dff6a", "#c08bff", "#ff9d4d"];
 const SKINS = ["#8dea6b", "#ff9fd0", "#7fd4ff", "#ffd166", "#c9a5ff"];
@@ -69,13 +69,9 @@ export function create() {
 }
 
 /** Stars, the odd planet, and home, a long way off. */
-export function space(ctx, { left, right, topEdge, bottom }, { slid, time, home = true }) {
-  const W = right - left, hue = 262 + 26 * Math.sin(time * 0.45);
-  const air = ctx.createLinearGradient(0, -210, 0, -10);
-  air.addColorStop(0, `hsl(${hue - 14},62%,15%)`);
-  air.addColorStop(1, `hsl(${hue + 38},52%,38%)`);
-  ctx.fillStyle = air;
-  ctx.fillRect(left, topEdge, W, bottom - topEdge);
+export function space(ctx, { left, right, topEdge }, { slid, time, home = true }) {
+  const W = right - left, hue = 262 + 2 * Math.round(13 * Math.sin(time * 0.2));
+  sky(ctx, "space", -210, -10, `hsl(${hue - 14},62%,15%)`, `hsl(${hue + 38},52%,38%)`);
   ctx.fillStyle = "#fff6d8";
   const wrap = W + 20;
   for (let i = 0; i < 46; i++) {
@@ -111,7 +107,7 @@ export function earth(ctx, x, y, r, line = 1.2, face = "") {
  * wild: 0 to 1, how much is going on. bare: leave out the sky.
  * quiet: nobody heckling, for the scenes either side of the level.
  */
-export function draw(ctx, view, scene, { inches, height, time, ceiling, quake = 0, wild = 0, bare = false, quiet = false, home, detail }) {
+export function draw(ctx, view, scene, { inches, height, time, ceiling, wild = 0, bare = false, quiet = false, home, detail }) {
   const { left, right, bottom } = view;
   const W = right - left;
   scene.slid += ((inches - (scene.last ?? inches)) * 100) / height;
@@ -181,15 +177,14 @@ export function draw(ctx, view, scene, { inches, height, time, ceiling, quake = 
   }
 
   // The surface, and what it's really made of.
-  const jolt = quake * Math.sin(time * 41) * 0.6;
   ctx.fillStyle = "#ffc93c";
   ctx.fillRect(left, 8, W, bottom);
   repeat(24, slid, (x, i) => {
     const r = 2.6 + hash(i) * 4;
     ctx.beginPath(); ctx.ellipse(x + 8, 17 + hash(i + 3) * 24, r * 1.3, r, 0, 0, 7); fill(ctx, "#e5a21d");
   });
-  box(ctx, left - 6, jolt, W + 12, 10, "#d6d0ee", 1.2);
-  repeat(31, slid, (x, i) => { ctx.beginPath(); ctx.ellipse(x, 4.6 + jolt, 5 + hash(i) * 5, 1.7, 0, 0, 7); fill(ctx, "#aca3d2"); });
+  box(ctx, left - 6, 0, W + 12, 10, "#d6d0ee", 1.2);
+  repeat(31, slid, (x, i) => { ctx.beginPath(); ctx.ellipse(x, 4.6, 5 + hash(i) * 5, 1.7, 0, 0, 7); fill(ctx, "#aca3d2"); });
   // A mouse, living the dream.
   const mx = left - 12 + ((time * 34) % (W + 24)), my = 25 + Math.sin(time * 17) * 0.8;
   ctx.beginPath(); ctx.moveTo(mx - 5, my); ctx.quadraticCurveTo(mx - 10, my - 4, mx - 13, my); ink(ctx, 0.9);

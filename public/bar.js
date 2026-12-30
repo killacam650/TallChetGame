@@ -1,7 +1,7 @@
 // The opening: Chet ducks out of the bar, has a swig, leaves the bottle and
 // strolls home. Drawn in units, floor at y = 0. Also the title backdrop.
 import { CONFIG } from "./config.js";
-import { drawBottle, drawChet, pose } from "./chet.js";
+import { drawBottle, drawChet, pose, strideOver } from "./chet.js";
 
 export const INTRO_LENGTH = 7.7;
 // Sounds, by the second they happen.
@@ -28,7 +28,7 @@ export function introState(t) {
     beer: t < 5.62,
     options: {
       duck: 0.84 * (span(t, 0.7, 1.35) - span(t, 2.5, 3)),
-      walk: -((x - 6) * Math.PI) / (47.7 * 0.38 * CONFIG.chet.stride) + 0.9,
+      walk: -strideOver(x - 6) + 0.9,
       stride: CONFIG.chet.stride * (moving ? 1 : 0.75),
       swig: span(t, 3.3, 3.65) - span(t, 4.3, 4.6),
       beer: t < 5.62,

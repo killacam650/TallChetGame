@@ -1,7 +1,7 @@
 // The end. Nothing above him at last. Almost.
 // Drawn in units, ground at y = 0.
 import { CONFIG } from "./config.js";
-import { drawBottle, drawChet, formatExact, pose } from "./chet.js";
+import { drawBottle, drawChet, formatExact, pose, strideOver } from "./chet.js";
 import { INK, box, sign, star, words } from "./paint.js";
 import { boing, bubble, clamp, ease, mix } from "./scene.js";
 import * as moon from "./moon.js";
@@ -31,7 +31,7 @@ export function draw(ctx, view, { time: t, from, lumps }, clock, calm) {
     height: Math.min(from, 700), // only for the picture: a face worth looking at
     lumps: lumps + (hit > 0 ? 1 : 0), lumpSize: hit > 0 ? clamp(hit / 0.35) : 1,
     duck: 0.2 * (1 - ease((t - UP) / 0.12)), // he has forgotten how to stand up
-    walk: walking ? 0.9 - ((x + 60) * Math.PI) / (47.7 * 0.38 * CONFIG.chet.stride) : 0.9,
+    walk: walking ? 0.9 - strideOver(x + 60) : 0.9,
     stride: walking ? CONFIG.chet.stride : 0.5,
     grow: { back: 1 + stretch, nearLeg: 1 + stretch, farLeg: 1 + stretch },
     beer: t > BEER, swig,

@@ -1,7 +1,7 @@
 // Level 4's look: San Francisco at more or less true scale, far below him.
 // Drawn in units with the street at y = 0 and up negative.
 import { chatter, makeCrowd, person, pick } from "./crowd.js";
-import { INK, box, ink, sign } from "./paint.js";
+import { INK, box, ink, sign, sky } from "./paint.js";
 
 const C = {
   skyTop: "#55b8e8", sky: "#ffe2b8", hill: "#7fc4a4", hillDark: "#69b092", tower: "#a9c3d6", towerDark: "#93b0c6",
@@ -95,17 +95,13 @@ export function create(height) {
 }
 
 export function draw(ctx, view, scene, { inches, height, time, ceiling, quake = 0, detail }) {
-  const { left, right, topEdge, bottom } = view;
+  const { left, right, bottom } = view;
   const W = right - left, s = 100 / height;
   const slid = (inches * s) % 1e6;
   const repeat = (period, offset, fn) => {
     for (let i = Math.floor((left + offset) / period) - 1; i * period - offset < right; i++) fn(i * period - offset, i);
   };
-  const air = ctx.createLinearGradient(0, -200, 0, -20);
-  air.addColorStop(0, C.skyTop);
-  air.addColorStop(1, C.sky);
-  ctx.fillStyle = air;
-  ctx.fillRect(left, topEdge, W, -topEdge);
+  sky(ctx, "sf", -200, -20, C.skyTop, C.sky);
 
   // The skyline, sinking as he grows.
   const far = Math.min(1, 26 / Math.sqrt(height));

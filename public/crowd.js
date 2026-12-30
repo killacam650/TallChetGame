@@ -69,6 +69,7 @@ export function makeCrowd(things, { steps, loop, tall, under = 4 }) {
     if (next) {
       next.steps.push(paintStep(next.steps.length, next.perInch, next.line));
       if (next.steps.length === steps) {
+        for (const old of mine.now.steps) old.width = 0; // phones are slow to reclaim these
         mine.now = next;
         mine.next = null;
       }

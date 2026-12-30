@@ -1,7 +1,7 @@
 // Before the Moon: Chet's back is killing him, and there's a chair.
 // Drawn in units of his old height, ground at y = 0.
 import { CONFIG } from "./config.js";
-import { drawChet, pose } from "./chet.js";
+import { drawChet, pose, strideOver } from "./chet.js";
 import { INK, box, ink, sign, words } from "./paint.js";
 import { boing, bubble, clamp, ease, heightSign, jolt, mix } from "./scene.js";
 import * as moon from "./moon.js";
@@ -97,7 +97,7 @@ export function draw(ctx, view, { time: t, from, to }, clock, calm) {
   const p = pose({
     height: from,
     duck: sit + land,
-    walk: walking ? 0.9 - ((x + 66) * Math.PI) / (47.7 * 0.38 * CONFIG.chet.stride) : 0.9 + (t > LAUNCH && t < OFF && !calm ? Math.sin(clock * 30) * 0.1 : 0),
+    walk: walking ? 0.9 - strideOver(x + 66) : 0.9 + (t > LAUNCH && t < OFF && !calm ? Math.sin(clock * 30) * 0.1 : 0),
     stride: walking ? CONFIG.chet.stride : 0.6,
     grow: { neck: 1 + 5.5 * neck - 5.1 * back, nearLeg: 1 + 0.27 * legs, farLeg: 1 + 0.27 * legs, back: 1 + 0.32 * back, arms: 1 + 0.32 * back },
     mood: popping ? "yell" : t > 3.3 && t < OFF ? "worry" : t > LAND && t < LAND + 0.8 ? "dazed" : t < 1.8 ? "grit" : "",

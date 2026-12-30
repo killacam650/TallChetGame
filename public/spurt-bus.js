@@ -1,7 +1,7 @@
 // Before the School Bus: Chet waits at the stop and grows, one body part at a time.
 // Drawn in units of his old height, floor at y = 0.
 import { CONFIG } from "./config.js";
-import { drawChet, pose } from "./chet.js";
+import { drawChet, pose, strideOver } from "./chet.js";
 import { INK, box, ink, sign, star, words } from "./paint.js";
 import { boing, bubble, clamp, ease, heightSign, jolt, mix } from "./scene.js";
 
@@ -98,7 +98,7 @@ export function draw(ctx, view, { time: t, from, to }, clock, calm) {
   const sore = t > 5.35;
   const p = pose({
     height: from, grow,
-    walk: t < 1.35 ? 0.9 - ((x + 64) * Math.PI) / (47.7 * 0.38 * CONFIG.chet.stride) : 0.9 + (popping ? Math.sin(clock * 30) * 0.12 : 0),
+    walk: t < 1.35 ? 0.9 - strideOver(x + 64) : 0.9 + (popping ? Math.sin(clock * 30) * 0.12 : 0),
     stride: t < 1.35 ? CONFIG.chet.stride : 0.6,
     bonk: t > NEST_AT ? Math.max(0, 1 - (t - NEST_AT) / 0.7) : 0,
     mood: t < 1.4 ? "" : popping ? "yell" : t > NEST_AT + 0.6 && t < POPS[3].at ? "dazed" : t < 5.35 ? "worry" : t < 6.6 ? "grit" : "",

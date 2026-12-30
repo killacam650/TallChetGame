@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CONFIG } from "../public/config.js";
-import { formatHeight, pose } from "../public/chet.js";
+import { formatHeight, pose, strideOver } from "../public/chet.js";
 
 const span = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -35,4 +35,25 @@ test("Heights read in feet and inches", () => {
   assert.equal(formatHeight(CONFIG.chet.startHeight), `6'5"`);
   assert.equal(formatHeight(3600), `300'0"`);
   assert.equal(formatHeight(95.99), `7'11"`);
+});
+
+test("Nothing snaps when a duck starts or ends, and his feet don't slide", () => {
+  for (const height of [77, 300, 1500, 9000])
+    for (let start = 0; start < Math.PI * 2; start += 0.25)
+      for (const rate of [1 / CONFIG.duck.downTime, -1 / CONFIG.duck.upTime]) {
+        let last;
+        for (let i = -2; i < 40; i++) { // sixtieths of a second
+          const duck = Math.min(1, Math.max(0, (rate > 0 ? 0 : 1) + (i / 60) * rate));
+          const p = pose({ duck, height, walk: start - strideOver(i), stride: CONFIG.chet.stride });
+          if (last) {
+            const moved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+            assert.ok(moved(p.near.leg.knee, last.near.leg.knee) < 4.7, `knee, duck ${duck}, height ${height}`);
+            assert.ok(moved(p.hip, last.hip) < 4.5, `hip, duck ${duck}, height ${height}`);
+            assert.ok(moved(p.head, last.head) < 4.5, `head, duck ${duck}, height ${height}`);
+            const planted = duck === 0 && p.near.leg.tilt === 0 && last.near.leg.tilt === 0;
+            if (planted) assert.ok(Math.abs(last.near.leg.foot.x - p.near.leg.foot.x - 1) < 0.05, `foot slides, height ${height}`);
+          }
+          last = p;
+        }
+      }
 });

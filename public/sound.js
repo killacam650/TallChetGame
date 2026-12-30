@@ -1,6 +1,7 @@
 // Every sound is made here from scratch: no audio files.
 // instruments() makes the noises, MUSIC holds the tune, and createSound()
 // connects both to the page.
+import { strideOver } from "./chet.js";
 import { CONFIG } from "./config.js";
 
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
@@ -270,7 +271,7 @@ const CHORDS = {
 export const BARS = TUNE.length;
 
 // Beats per minute that land on his footsteps at a given walking speed.
-const stepsPerMinute = (speed) => (speed / (47.7 * 0.38 * CONFIG.chet.stride)) * 60;
+const stepsPerMinute = (speed) => (strideOver(speed) / Math.PI) * 60;
 export const SONGS = {
   bar: { bpm: 126, key: -5, lead: ["whistle", "whistle"], extra: "" },
   ...Object.fromEntries(CONFIG.levels.map((l, i) => [l.id, { bpm: stepsPerMinute(l.speed), key: i * 2, lead: i % 2 ? ["whistle", "kazoo"] : ["kazoo", "whistle"], extra: i ? "bell" : "" }])),

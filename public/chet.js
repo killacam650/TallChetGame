@@ -22,6 +22,11 @@ export const LOOK = {
   label: "#f2c14e",
 };
 
+// Leg length his stride is based on. Fixed, so his feet never slide as he grows.
+const STEP_LENGTH = 47.7;
+/** How far his walk moves on, in radians, over some units of ground. */
+export const strideOver = (units) => (units * Math.PI) / (STEP_LENGTH * 0.38 * CONFIG.chet.stride);
+
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const from = (p, angle, len) => ({
@@ -70,20 +75,23 @@ export function pose({ duck = 0, height = CONFIG.chet.startHeight, walk = 0.9, s
   const legBase = body * 0.6,
     legSpan = legBase * Math.max(nearLeg, farLeg),
     torso = body * 0.4 * back;
-  const bone = (legBase * 1.025) / 2;
+  const bone = (legBase * 1.035) / 2;
 
   // The top of his hair follows the duck exactly, so what you see is what hits.
   const tall = head + neck + ankle + legSpan + torso;
   const top = -tall * mix(1, CONFIG.chet.duckRatio, d);
   const shoulderY = top + head + neck;
-  const hipY = -(ankle + legSpan * (1 - 0.6 * d ** 0.8));
-  const cos = clamp((hipY - shoulderY) / torso, 0, 1);
-  const lean = Math.acos(cos);
-  const reach = torso * Math.sin(lean);
+  // Fully ducked, his hips are 40% of the way down and his back leans to fit.
+  // On the way there it tilts a little ahead of the duck and his legs take up the rest,
+  // so nothing snaps as a duck starts or ends.
+  const lowTop = (-tall * CONFIG.chet.duckRatio) + head + neck;
+  const lean = d ** 0.7 * Math.acos(clamp((-(ankle + legSpan * 0.4) - lowTop) / torso, 0, 1));
+  const hipY = shoulderY + torso * Math.cos(lean);
+  const reach = torso * Math.sin(lean), cos = Math.cos(lean);
   const hip = { x: -reach * 0.56, y: hipY };
   const shoulder = { x: reach * 0.44, y: hipY - torso * cos };
 
-  const step = legBase * 0.19 * stride;
+  const step = STEP_LENGTH * 0.19 * stride;
   const legs = [farLeg, nearLeg].map((longer, i) => {
     const offset = i * Math.PI, length = bone * longer;
     const a = walk + offset;
